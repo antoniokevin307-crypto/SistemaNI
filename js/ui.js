@@ -571,8 +571,10 @@ window.SistemaNI.ui = (function () {
                 .toUpperCase();
               return (
                 '<article class="glass-strong member-card">' +
-                '  <div class="member-avatar">' +
-                (m.photo_url ? '<img src="' + utils.escapeHtml(m.photo_url) + '" alt="' + utils.escapeHtml(m.full_name) + '" />' : utils.escapeHtml(initials)) +
+                '  <div class="member-avatar" data-initials="' + utils.escapeHtml(initials) + '">' +
+                (m.photo_url
+                  ? '<img src="' + utils.escapeHtml(m.photo_url) + '" alt="' + utils.escapeHtml(m.full_name) + '" onerror="this.parentElement.textContent=this.parentElement.getAttribute(\'data-initials\')" />'
+                  : utils.escapeHtml(initials)) +
                 "  </div>" +
                 '  <span class="badge badge-sky">' + utils.escapeHtml(m.area || "Estructura") + "</span>" +
                 '  <h3 style="font-size:16px;font-weight:800;">' + utils.escapeHtml(m.full_name) + "</h3>" +
