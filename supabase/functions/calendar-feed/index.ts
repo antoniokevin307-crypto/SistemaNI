@@ -102,29 +102,31 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  // GET returns live RFC 5545 .ics calendar feed (for iOS / Android / Google Calendar subscription)
+  // GET returns live RFC 5545 .ics calendar feed (supports ?public=1 or ?token=...)
   const url = new URL(req.url);
+  const isPublic = url.searchParams.get("public") === "1";
   const token = url.searchParams.get("token")?.trim();
   const eventId = url.searchParams.get("event_id")?.trim();
 
-  if (!token) {
-    return new Response("Token de calendario requerido", { status: 401, headers: corsHeaders });
-  }
+  if (!isPublic) {
+    if (!token) {
+      return new Response("Token de calendario requerido", { status: 401, headers: corsHeaders });
+    }
 
-  const { data: owner, error: ownerErr } = await adminClient
-    .from("profiles")
-    .select("id, is_active")
-    .eq("calendar_token", token)
-    .single();
+    const { data: owner, error: ownerErr } = await adminClient
+      .from("profiles")
+      .select("id, is_active")
+      .eq("calendar_token", token)
+      .single();
 
-  if (ownerErr || !owner || !owner.is_active) {
-    return new Response("Token inválido o usuario inactivo", { status: 401, headers: corsHeaders });
+    if (ownerErr || !owner || !owner.is_active) {
+      return new Response("Token inválido o usuario inactivo", { status: 401, headers: corsHeaders });
+    }
   }
 
   let query = adminClient
     .from("calendar_events")
     .select("*")
-    .neq("sync_status", "cancelado")
     .order("start_at", { ascending: true });
 
   if (eventId) {
@@ -152,9 +154,11 @@ Deno.serve(async (req: Request) => {
   for (const ev of events ?? []) {
     const alarmMin = Number(ev.alarm_minutes_before ?? 300);
     const alarmIso = `-PT${Math.max(1, Math.round(alarmMin / 60))}H`;
+    const cancelled = ev.sync_status === "cancelado";
     lines.push(
       "BEGIN:VEVENT",
       `UID:${ev.uid_ics}`,
+      `SEQUENCE:${ev.sequence ?? 0}`,
       `DTSTAMP:${nowStamp}`,
       `DTSTART:${formatIcsDate(ev.start_at)}`,
       `DTEND:${formatIcsDate(ev.end_at)}`,
@@ -163,14 +167,18 @@ Deno.serve(async (req: Request) => {
       `LOCATION:${escapeIcsText(ev.location_text)}`,
       `GEO:${ev.lat};${ev.lng}`,
       `CATEGORIES:${ev.sara_zelaya_present ? "Sara Zelaya,Ayuda Social" : "Ayuda Social"}`,
-      "STATUS:CONFIRMED",
-      "BEGIN:VALARM",
-      "ACTION:DISPLAY",
-      `TRIGGER:${alarmIso}`,
-      `DESCRIPTION:${escapeIcsText(`Alarma 5h antes: ${ev.title}`)}`,
-      "END:VALARM",
-      "END:VEVENT",
+      `STATUS:${cancelled ? "CANCELLED" : "CONFIRMED"}`,
     );
+    if (!cancelled) {
+      lines.push(
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        `TRIGGER:${alarmIso}`,
+        `DESCRIPTION:${escapeIcsText(`Alarma 5h antes: ${ev.title}`)}`,
+        "END:VALARM",
+      );
+    }
+    lines.push("END:VEVENT");
   }
 
   lines.push("END:VCALENDAR");

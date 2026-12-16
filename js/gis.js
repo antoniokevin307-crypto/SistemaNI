@@ -155,6 +155,12 @@ window.SistemaNI.gis = (function () {
     pickerMap.panTo([lat, lng], { animate: true });
   }
 
+  function invalidatePicker() {
+    if (pickerMap) {
+      setTimeout(function () { pickerMap.invalidateSize(); }, 80);
+    }
+  }
+
   function destroyPicker() {
     if (pickerMap) {
       pickerMap.remove();
@@ -167,6 +173,7 @@ window.SistemaNI.gis = (function () {
     renderOverview: renderOverview,
     initPicker: initPicker,
     updatePicker: updatePicker,
+    invalidatePicker: invalidatePicker,
     destroyPicker: destroyPicker
   };
 })();

@@ -467,9 +467,17 @@ window.SistemaNI.ui = (function () {
 
   function renderCalendarView(container, state, handlers) {
     var canEdit = Boolean(state.profile);
+    var activeEvents = state.calendarEvents.filter(function (e) { return e.sync_status !== "cancelado"; });
     var events = state.calOnlySara
+      ? activeEvents.filter(function (e) { return e.sara_zelaya_present; })
+      : activeEvents;
+    var allEventsForIcs = state.calOnlySara
       ? state.calendarEvents.filter(function (e) { return e.sara_zelaya_present; })
       : state.calendarEvents;
+
+    var feedHost = cfg.SUPABASE_URL.replace(/^https?:\/\//, "");
+    var liveFeedHttps = cfg.SUPABASE_URL + "/rest/v1/rpc/calendar_feed_ics?apikey=" + encodeURIComponent(cfg.SUPABASE_KEY);
+    var liveFeedWebcal = "webcal://" + feedHost + "/rest/v1/rpc/calendar_feed_ics?apikey=" + encodeURIComponent(cfg.SUPABASE_KEY);
 
     var notifSupported = typeof Notification !== "undefined";
     var notifNeedPerm = notifSupported && Notification.permission !== "granted";
@@ -479,18 +487,20 @@ window.SistemaNI.ui = (function () {
       '  <div class="section-header">' +
       "    <div>" +
       '      <h1 style="font-size:22px;font-weight:800;">Calendario de Entregas (iPhone / Android)</h1>' +
-      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Conecta las actividades a tu teléfono con alarma automática 5 horas antes</p>' +
+      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Actualización automática de horas, posposiciones y cancelaciones con alarma 5 horas antes</p>' +
       "    </div>" +
       '    <div style="display:flex;flex-wrap:wrap;gap:8px;">' +
-      (notifNeedPerm ? '<button id="btn-enable-notif" type="button" class="btn btn-amber-soft">🔔 Activar Alertas en Tiempo Real</button>' : "") +
+      (notifNeedPerm ? '<button id="btn-enable-notif" type="button" class="btn btn-amber-soft">🔔 Activar Alertas en Vivo</button>' : "") +
       '      <button id="btn-cal-sara" type="button" class="btn ' + (state.calOnlySara ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Solo Sara Zelaya</button>' +
-      '      <button id="btn-export-all-ics" type="button" class="btn btn-primary" ' + (events.length === 0 ? "disabled" : "") + ">⬇ Conectar Agenda (.ics iPhone/Android)</button>" +
+      '      <a href="' + liveFeedWebcal + '" class="btn btn-cyan">📲 Suscribir en iPhone (Auto-Actualiza)</a>' +
+      '      <button id="btn-copy-feed" type="button" class="btn btn-soft">🔗 Copiar Enlace Vivo</button>' +
+      '      <button id="btn-export-all-ics" type="button" class="btn btn-primary" ' + (allEventsForIcs.length === 0 ? "disabled" : "") + ">⬇ Descargar .ics</button>" +
       "    </div>" +
       "  </div>" +
-      '  <div class="alert alert-info" style="margin-top:14px;">📱 Cualquier persona puede descargar o agregar estas actividades a su calendario de <strong>iPhone (Apple Calendar)</strong> o <strong>Android (Google Calendar)</strong>; cada evento ya lleva configurada la <strong>alarma 5 horas antes</strong> con toda la información y ubicación.</div>' +
+      '  <div class="alert alert-info" style="margin-top:14px;">📱 <strong>Sincronización en tiempo real:</strong> Al suscribirte en iPhone o importar el archivo <code>.ics</code> (con <code>UID</code> y <code>SEQUENCE</code>), si una entrega cambia de hora, se pospone o se elimina, el evento se actualiza o cancela automáticamente manteniendo la <strong>alarma 5 horas antes</strong>. <span id="copy-feed-ok" class="hidden" style="color:#065f46;font-weight:800;margin-left:6px;">¡Enlace copiado!</span></div>' +
       '  <div style="display:flex;flex-direction:column;gap:12px;margin-top:16px;">' +
       (events.length === 0
-        ? '<div class="sub-card" style="text-align:center;padding:34px;color:#64748b;font-weight:700;">No hay entregas programadas aún.</div>'
+        ? '<div class="sub-card" style="text-align:center;padding:34px;color:#64748b;font-weight:700;">No hay entregas activas programadas aún.</div>'
         : events
             .map(function (ev) {
               return (
@@ -525,8 +535,18 @@ window.SistemaNI.ui = (function () {
       });
     }
     document.getElementById("btn-cal-sara").addEventListener("click", handlers.toggleCalSara);
+    document.getElementById("btn-copy-feed").addEventListener("click", function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(liveFeedHttps).then(function () {
+          var ok = document.getElementById("copy-feed-ok");
+          if (ok) ok.classList.remove("hidden");
+        });
+      } else {
+        window.prompt("Copia este enlace de calendario:", liveFeedHttps);
+      }
+    });
     document.getElementById("btn-export-all-ics").addEventListener("click", function () {
-      utils.downloadIcs(events, "agenda-santiago-de-maria.ics");
+      utils.downloadIcs(allEventsForIcs, "agenda-santiago-de-maria.ics");
     });
 
     container.querySelectorAll("[data-gcal-id]").forEach(function (el) {
@@ -1379,14 +1399,17 @@ window.SistemaNI.ui = (function () {
       "          </div>" +
       "        </div>" +
       '        <div style="display:flex;flex-direction:column;gap:12px;">' +
-      '          <div class="sub-card">' +
-      '            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+      '          <div id="sol-map-card" class="sub-card map-picker-card">' +
+      '            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">' +
       '              <span class="field-label" style="margin:0;">📍 Geolocalización y Radio de Alcance</span>' +
-      '              <span id="sol-rad-label" class="badge badge-sky">Radio: ' + currentRadius + " m</span>" +
+      '              <div style="display:flex;align-items:center;gap:6px;">' +
+      '                <span id="sol-rad-label" class="badge badge-sky">Radio: ' + currentRadius + " m</span>" +
+      '                <button type="button" id="sol-expand-map" class="btn btn-cyan" style="padding:5px 10px;font-size:11px;">⤢ Ampliar Mapa</button>' +
+      "              </div>" +
       "            </div>" +
       '            <div id="sol-picker-map" class="map-box"></div>' +
       '            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;color:#64748b;margin:8px 0 4px;">' +
-      "              <span>Haz clic en el mapa para fijar el punto exacto</span>" +
+      "              <span>Haz clic en el mapa para fijar el punto exacto (usa +/- o dedos para zoom)</span>" +
       '              <span id="sol-coords">' + currentLat.toFixed(5) + ", " + currentLng.toFixed(5) + "</span>" +
       "            </div>" +
       '            <input id="sol-radius" type="range" min="50" max="2000" step="25" value="' + currentRadius + '" style="width:100%;" />' +
@@ -1441,6 +1464,14 @@ window.SistemaNI.ui = (function () {
 
     document.getElementById("sol-close-x").addEventListener("click", closeModal);
     document.getElementById("sol-cancel-btn").addEventListener("click", closeModal);
+
+    var expandBtn = document.getElementById("sol-expand-map");
+    var mapCard = document.getElementById("sol-map-card");
+    expandBtn.addEventListener("click", function () {
+      var expanded = mapCard.classList.toggle("expanded");
+      expandBtn.textContent = expanded ? "⤡ Reducir Mapa" : "⤢ Ampliar Mapa";
+      gis.invalidatePicker();
+    });
 
     // Clean numeric inputs (no leading zeros)
     ["sol-hogares", "sol-pers-hogar", "sol-fam-total", "sol-fam-votos"].forEach(function (id) {

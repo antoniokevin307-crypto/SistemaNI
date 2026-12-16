@@ -145,9 +145,11 @@ window.SistemaNI.utils = (function () {
 
     events.forEach(function (ev) {
       var alarmH = Math.max(1, Math.round((ev.alarm_minutes_before || 300) / 60));
+      var cancelled = ev.sync_status === "cancelado";
       lines.push(
         "BEGIN:VEVENT",
         "UID:" + ev.uid_ics,
+        "SEQUENCE:" + (ev.sequence || 0),
         "DTSTAMP:" + stamp,
         "DTSTART:" + toIcsUtc(ev.start_at),
         "DTEND:" + toIcsUtc(ev.end_at),
@@ -156,14 +158,18 @@ window.SistemaNI.utils = (function () {
         "LOCATION:" + escapeIcs(ev.location_text),
         "GEO:" + ev.lat + ";" + ev.lng,
         "CATEGORIES:" + (ev.sara_zelaya_present ? "Sara Zelaya,Ayuda Social" : "Ayuda Social"),
-        "STATUS:CONFIRMED",
-        "BEGIN:VALARM",
-        "ACTION:DISPLAY",
-        "TRIGGER:-PT" + alarmH + "H",
-        "DESCRIPTION:" + escapeIcs("Alarma " + alarmH + "h antes: " + ev.title),
-        "END:VALARM",
-        "END:VEVENT"
+        "STATUS:" + (cancelled ? "CANCELLED" : "CONFIRMED")
       );
+      if (!cancelled) {
+        lines.push(
+          "BEGIN:VALARM",
+          "ACTION:DISPLAY",
+          "TRIGGER:-PT" + alarmH + "H",
+          "DESCRIPTION:" + escapeIcs("Alarma " + alarmH + "h antes: " + ev.title),
+          "END:VALARM"
+        );
+      }
+      lines.push("END:VEVENT");
     });
     lines.push("END:VCALENDAR");
 
