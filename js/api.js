@@ -50,12 +50,39 @@ window.SistemaNI.api = (function () {
     return client.auth.signOut();
   }
 
-  function fetchSolicitudes() {
-    return client.rpc("get_solicitudes_secure").then(unwrap).then(function (d) { return d || []; });
+  // Públicas (sin login)
+  function fetchPublicSolicitudes() {
+    return client.rpc("get_public_solicitudes").then(unwrap).then(function (d) { return d || []; });
+  }
+
+  function fetchPublicCalendarEvents() {
+    return client.rpc("get_public_calendar_events").then(unwrap).then(function (d) { return d || []; });
   }
 
   function fetchColonias() {
     return client.from("colonias_santiago").select("*").order("name", { ascending: true }).then(unwrap).then(function (d) { return d || []; });
+  }
+
+  function fetchEstructura() {
+    return client.from("estructura_miembros").select("*").order("display_order", { ascending: true }).then(unwrap).then(function (d) { return d || []; });
+  }
+
+  // Privadas (Admin / Superadmin)
+  function fetchSolicitudes() {
+    return client.rpc("get_solicitudes_secure").then(unwrap).then(function (d) { return d || []; });
+  }
+
+  function ensureColoniaExists(name, lat, lng, isVoting, votingName) {
+    var clean = String(name || "").trim();
+    if (!clean) return Promise.resolve();
+    return client.from("colonias_santiago").insert({
+      name: clean,
+      sector_type: "colonia",
+      center_lat: lat,
+      center_lng: lng,
+      has_voting_center: Boolean(isVoting),
+      voting_center_name: isVoting ? votingName : null
+    }).then(function () {});
   }
 
   function checkGisRisks(params) {
@@ -137,6 +164,83 @@ window.SistemaNI.api = (function () {
     });
   }
 
+  // Estructura CRUD (Admin / Superadmin)
+  function createEstructuraMember(payload, photoFile) {
+    var p = Promise.resolve("");
+    if (photoFile) {
+      p = utils.optimizeImage(photoFile, 640, 0.82).then(function (opt) {
+        var path = "miembros/" + Date.now() + "." + opt.ext;
+        return client.storage.from("estructura-fotos").upload(path, opt.blob, { contentType: opt.mimeType, upsert: true }).then(function (up) {
+          if (up.error) throw new Error(up.error.message);
+          return client.storage.from("estructura-fotos").getPublicUrl(path).data.publicUrl;
+        });
+      });
+    }
+    return p.then(function (photoUrl) {
+      return client.from("estructura_miembros").insert({
+        full_name: payload.full_name,
+        cargo: payload.cargo,
+        area: payload.area || "Estructura Territorial",
+        bio: payload.bio || null,
+        display_order: Number(payload.display_order) || 100,
+        photo_url: photoUrl || null,
+        is_active: true
+      }).select("*").single().then(unwrap);
+    });
+  }
+
+  function updateEstructuraMember(id, payload, photoFile) {
+    var p = Promise.resolve(null);
+    if (photoFile) {
+      p = utils.optimizeImage(photoFile, 640, 0.82).then(function (opt) {
+        var path = "miembros/" + id + "-" + Date.now() + "." + opt.ext;
+        return client.storage.from("estructura-fotos").upload(path, opt.blob, { contentType: opt.mimeType, upsert: true }).then(function (up) {
+          if (up.error) throw new Error(up.error.message);
+          return client.storage.from("estructura-fotos").getPublicUrl(path).data.publicUrl;
+        });
+      });
+    }
+    return p.then(function (photoUrl) {
+      var upd = {
+        full_name: payload.full_name,
+        cargo: payload.cargo,
+        area: payload.area || "Estructura Territorial",
+        bio: payload.bio || null,
+        display_order: Number(payload.display_order) || 100
+      };
+      if (photoUrl) upd.photo_url = photoUrl;
+      return client.from("estructura_miembros").update(upd).eq("id", id).select("*").single().then(unwrap);
+    });
+  }
+
+  // Inventario (Admin / Superadmin)
+  function fetchInventoryItems() {
+    return client.from("inventory_items").select("*").order("is_base", { ascending: false }).order("name", { ascending: true }).then(unwrap).then(function (d) { return d || []; });
+  }
+
+  function fetchInventoryMovements() {
+    return client.from("inventory_movements").select("*, inventory_items(name, unit)").order("created_at", { ascending: false }).limit(80).then(unwrap).then(function (d) { return d || []; });
+  }
+
+  function inventoryCreateItem(name, unit, initialStock, minAlert) {
+    return client.rpc("inventory_create_item", {
+      p_name: name,
+      p_unit: unit,
+      p_initial_stock: Number(initialStock) || 0,
+      p_min_alert: Number(minAlert) || 10
+    }).then(unwrap);
+  }
+
+  function inventoryAddMovement(itemId, type, quantity, reason, solicitudId) {
+    return client.rpc("inventory_add_movement", {
+      p_item_id: itemId,
+      p_type: type,
+      p_quantity: Number(quantity),
+      p_reason: reason,
+      p_solicitud_id: solicitudId || null
+    }).then(unwrap);
+  }
+
   function fetchCalendarEvents() {
     return client.from("calendar_events").select("*").order("start_at", { ascending: true }).then(unwrap).then(function (d) { return d || []; });
   }
@@ -170,7 +274,7 @@ window.SistemaNI.api = (function () {
     });
   }
 
-  // Superadmin-only RPCs (strictly validated on PostgreSQL)
+  // Superadmin-only RPCs
   function superadminListUsers() {
     return client.rpc("superadmin_list_users").then(unwrap).then(function (d) { return d || []; });
   }
@@ -238,19 +342,28 @@ window.SistemaNI.api = (function () {
   }
 
   return {
-    client: client,
     getSession: getSession,
     signInWithDui: signInWithDui,
     recordMyLogin: recordMyLogin,
     signOut: signOut,
-    fetchSolicitudes: fetchSolicitudes,
+    fetchPublicSolicitudes: fetchPublicSolicitudes,
+    fetchPublicCalendarEvents: fetchPublicCalendarEvents,
     fetchColonias: fetchColonias,
+    fetchEstructura: fetchEstructura,
+    fetchSolicitudes: fetchSolicitudes,
+    ensureColoniaExists: ensureColoniaExists,
     checkGisRisks: checkGisRisks,
     createSolicitud: createSolicitud,
     updateSolicitud: updateSolicitud,
     deleteSolicitud: deleteSolicitud,
     fetchAnexos: fetchAnexos,
     uploadOptimizedAnexo: uploadOptimizedAnexo,
+    createEstructuraMember: createEstructuraMember,
+    updateEstructuraMember: updateEstructuraMember,
+    fetchInventoryItems: fetchInventoryItems,
+    fetchInventoryMovements: fetchInventoryMovements,
+    inventoryCreateItem: inventoryCreateItem,
+    inventoryAddMovement: inventoryAddMovement,
     fetchCalendarEvents: fetchCalendarEvents,
     updateCalendarSyncStatus: updateCalendarSyncStatus,
     logCustomAudit: logCustomAudit,

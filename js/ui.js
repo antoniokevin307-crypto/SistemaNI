@@ -6,26 +6,41 @@ window.SistemaNI.ui = (function () {
   var gis = window.SistemaNI.gis;
   var cfg = window.SistemaNI.CONFIG;
 
-  function renderNavbar(state, onNavigate) {
+  function renderNavbar(state, onNavigate, onOpenLogin) {
     var tabsEl = document.getElementById("nav-tabs");
+    var chipEl = document.getElementById("nav-user-chip");
     var nameEl = document.getElementById("nav-user-name");
     var metaEl = document.getElementById("nav-user-meta");
-    if (!tabsEl || !state.profile) return;
+    var loginBtn = document.getElementById("open-login-btn");
+    var logoutBtn = document.getElementById("logout-btn");
+    if (!tabsEl) return;
 
-    nameEl.textContent = state.profile.full_name;
-    metaEl.textContent =
-      (state.profile.role === "superadmin" ? "Superadmin" : "Administrador") +
-      " · " +
-      state.profile.dui_masked;
+    var isStaff = Boolean(state.profile);
+    chipEl.classList.toggle("hidden", !isStaff);
+    loginBtn.classList.toggle("hidden", isStaff);
+    logoutBtn.classList.toggle("hidden", !isStaff);
+    loginBtn.onclick = onOpenLogin;
+
+    if (isStaff) {
+      nameEl.textContent = state.profile.full_name;
+      metaEl.textContent =
+        (state.profile.role === "superadmin" ? "Superadmin" : "Administrador") +
+        " · " +
+        state.profile.dui_masked;
+    }
 
     var tabs = [
       { id: "comunidades", label: "Comunidades" },
       { id: "familias", label: "Familias" },
       { id: "gis", label: "Mapa GIS" },
       { id: "calendario", label: "Calendario" },
-      { id: "reportes", label: "Reportes" }
+      { id: "estructura", label: "Estructura" }
     ];
-    if (state.profile.role === "superadmin") {
+    if (isStaff) {
+      tabs.push({ id: "inventario", label: "Inventario" });
+      tabs.push({ id: "reportes", label: "Reportes" });
+    }
+    if (isStaff && state.profile.role === "superadmin") {
       tabs.push({ id: "superadmin", label: "Panel Superadmin" });
     }
 
@@ -50,13 +65,71 @@ window.SistemaNI.ui = (function () {
     });
   }
 
+  function openLoginModal(onSuccess) {
+    var modalRoot = document.getElementById("modal-root");
+    modalRoot.innerHTML =
+      '<div class="modal-backdrop" id="login-backdrop">' +
+      '  <div class="glass-strong modal-box modal-box-sm" style="padding:30px;">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
+      '      <div style="display:flex;align-items:center;gap:12px;">' +
+      '        <div class="brand-icon" style="width:46px;height:46px;font-size:18px;border-radius:14px;">NI</div>' +
+      "        <div>" +
+      '          <h2 style="font-size:18px;font-weight:800;">Acceso Administrativo</h2>' +
+      '          <p style="font-size:11.5px;color:#64748b;font-weight:600;">Administrador o Superadmin (DUI)</p>' +
+      "        </div>" +
+      "      </div>" +
+      '      <button type="button" id="login-close-x" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
+      "    </div>" +
+      '    <form id="modal-login-form" style="margin-top:20px;display:flex;flex-direction:column;gap:14px;">' +
+      '      <div><label class="field-label">Número de DUI</label><input id="m-login-dui" type="text" inputmode="numeric" placeholder="00000000-0" required class="input-glass" /></div>' +
+      '      <div><label class="field-label">Contraseña</label><input id="m-login-pass" type="password" placeholder="••••••••" required class="input-glass" /></div>' +
+      '      <div id="m-login-err" class="alert alert-danger hidden"></div>' +
+      '      <button id="m-login-btn" type="submit" class="btn btn-primary" style="width:100%;padding:12px;">Ingresar</button>' +
+      "    </form>" +
+      "  </div>" +
+      "</div>";
+
+    function close() { modalRoot.innerHTML = ""; }
+    document.getElementById("login-close-x").addEventListener("click", close);
+
+    var duiInp = document.getElementById("m-login-dui");
+    duiInp.focus();
+    duiInp.addEventListener("input", function () {
+      duiInp.value = utils.formatDuiInput(duiInp.value);
+    });
+
+    document.getElementById("modal-login-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var errEl = document.getElementById("m-login-err");
+      var btn = document.getElementById("m-login-btn");
+      errEl.classList.add("hidden");
+      btn.disabled = true;
+      btn.textContent = "Verificando...";
+
+      api
+        .signInWithDui(duiInp.value, document.getElementById("m-login-pass").value)
+        .then(function (prof) {
+          close();
+          onSuccess(prof);
+        })
+        .catch(function (err) {
+          errEl.textContent = err.message;
+          errEl.classList.remove("hidden");
+          btn.disabled = false;
+          btn.textContent = "Ingresar";
+        });
+    });
+  }
+
   function renderKanban(container, state, tipo, handlers) {
+    var canEdit = Boolean(state.profile);
     var scoped = state.solicitudes.filter(function (s) { return s.tipo === tipo; });
     var nowMs = Date.now();
     var q = (state.search || "").trim().toLowerCase();
 
     var filtered = scoped.filter(function (s) {
       if (state.onlySara && !s.sara_zelaya_present) return false;
+      if (state.originFilter !== "all" && (s.origin_type || "estructura") !== state.originFilter) return false;
       var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at, nowMs);
       if (state.semFilter !== "all" && sem.color !== state.semFilter) return false;
       if (!q) return true;
@@ -64,7 +137,8 @@ window.SistemaNI.ui = (function () {
         s.title.toLowerCase().indexOf(q) !== -1 ||
         s.code.toLowerCase().indexOf(q) !== -1 ||
         s.colonia_canton.toLowerCase().indexOf(q) !== -1 ||
-        (s.assigned_responsible || "").toLowerCase().indexOf(q) !== -1
+        (s.assigned_responsible || "").toLowerCase().indexOf(q) !== -1 ||
+        (s.gestor_nombre || "").toLowerCase().indexOf(q) !== -1
       );
     });
 
@@ -87,39 +161,45 @@ window.SistemaNI.ui = (function () {
       "    <div>" +
       '      <h1 style="font-size:22px;font-weight:800;">' +
       (tipo === "comunidad" ? "Gestión de Comunidades" : "Gestión de Familias") +
+      (!canEdit ? ' <span class="badge badge-sky" style="vertical-align:middle;">Vista Pública</span>' : "") +
       "      </h1>" +
       '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Flujo Kanban con semáforo de 30 días (Verde 0–10d · Amarillo 11–20d · Rojo 21–30+d)</p>' +
       "    </div>" +
-      '    <button id="btn-new-sol" type="button" class="btn btn-primary">+ Nueva Solicitud (' +
-      (tipo === "comunidad" ? "Comunidad" : "Familia") +
-      ")</button>" +
+      (canEdit
+        ? '<button id="btn-new-sol" type="button" class="btn btn-primary">+ Nueva Solicitud (' + (tipo === "comunidad" ? "Comunidad" : "Familia") + ")</button>"
+        : '<span style="font-size:11.5px;font-weight:700;color:#64748b;">Solo lectura pública · Inicia sesión como Admin para registrar</span>') +
       "  </div>" +
       '  <div class="kpi-grid">' +
       '    <div class="kpi-box"><div class="kpi-label">Total Solicitudes</div><div class="kpi-value">' + scoped.length + "</div></div>" +
-      '    <div class="kpi-box"><div class="kpi-label">' + (tipo === "comunidad" ? "Personas Beneficiadas" : "Votos Proyectados") + '</div><div class="kpi-value" style="color:#0284c7;">' + (tipo === "comunidad" ? totalPeople : totalVotes) + "</div></div>" +
+      '    <div class="kpi-box"><div class="kpi-label">' + (tipo === "comunidad" ? "Personas Beneficiadas" : "Votos Proyectados") + '</div><div class="kpi-value" style="color:#0891b2;">' + (tipo === "comunidad" ? totalPeople : totalVotes) + "</div></div>" +
       '    <div class="kpi-box"><div class="kpi-label">Semáforo Rojo (+20d)</div><div class="kpi-value" style="color:#ef4444;">' + critical + "</div></div>" +
       '    <div class="kpi-box"><div class="kpi-label">Con Sara Zelaya</div><div class="kpi-value" style="color:#15803d;display:flex;align-items:center;gap:8px;"><span class="sara-dot"></span>' + saraCount + "</div></div>" +
       "  </div>" +
       '  <div class="filter-bar">' +
-      '    <input id="kanban-search" type="text" class="input-glass" style="flex:1;min-width:210px;" placeholder="Buscar por código, colonia, título o responsable..." value="' + utils.escapeHtml(state.search || "") + '" />' +
+      '    <input id="kanban-search" type="text" class="input-glass" style="flex:1;min-width:210px;" placeholder="Buscar por código, colonia, título, gestor..." value="' + utils.escapeHtml(state.search || "") + '" />' +
       '    <div class="pill-group">' +
-      ["all", "verde", "amarillo", "rojo"]
-        .map(function (c) {
+      ["all", "estructura", "consejo"]
+        .map(function (o) {
           return (
-            '<button type="button" data-sem="' +
-            c +
-            '" class="pill-btn ' +
-            (state.semFilter === c ? "active" : "") +
-            '">' +
-            (c === "all" ? "Todos" : c.charAt(0).toUpperCase() + c.slice(1)) +
+            '<button type="button" data-orig="' + o + '" class="pill-btn ' + (state.originFilter === o ? "active" : "") + '">' +
+            (o === "all" ? "Todo Origen" : o === "estructura" ? "Estructura" : "Consejo") +
             "</button>"
           );
         })
         .join("") +
       "    </div>" +
-      '    <button id="btn-filter-sara" type="button" class="btn ' +
-      (state.onlySara ? "btn-emerald" : "btn-soft") +
-      '"><span class="sara-dot"></span>Solo Sara Zelaya</button>' +
+      '    <div class="pill-group">' +
+      ["all", "verde", "amarillo", "rojo"]
+        .map(function (c) {
+          return (
+            '<button type="button" data-sem="' + c + '" class="pill-btn ' + (state.semFilter === c ? "active" : "") + '">' +
+            (c === "all" ? "Semáforo" : c.charAt(0).toUpperCase() + c.slice(1)) +
+            "</button>"
+          );
+        })
+        .join("") +
+      "    </div>" +
+      '    <button id="btn-filter-sara" type="button" class="btn ' + (state.onlySara ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Sara Zelaya</button>' +
       "  </div>" +
       "</div>";
 
@@ -127,9 +207,7 @@ window.SistemaNI.ui = (function () {
     cols.forEach(function (col) {
       var cards = filtered.filter(function (s) { return s.status === col.id; });
       html +=
-        '<section class="glass kanban-col" data-drop-col="' +
-        col.id +
-        '">' +
+        '<section class="glass kanban-col" data-drop-col="' + col.id + '">' +
         '  <div class="kanban-col-head">' +
         "    <div>" +
         '      <div style="font-size:14px;font-weight:800;">' + col.title + "</div>" +
@@ -139,27 +217,23 @@ window.SistemaNI.ui = (function () {
         "  </div>";
 
       if (!cards.length) {
-        html +=
-          '<div style="border:1px dashed #cbd5e1;border-radius:16px;padding:34px 12px;text-align:center;font-size:12px;font-weight:700;color:#94a3b8;">Sin solicitudes en ' +
-          col.title +
-          "</div>";
+        html += '<div style="border:1px dashed #cbd5e1;border-radius:16px;padding:34px 12px;text-align:center;font-size:12px;font-weight:700;color:#94a3b8;">Sin solicitudes en ' + col.title + "</div>";
       } else {
         cards.forEach(function (item) {
           var sem = utils.getSemaphoreMeta(item.received_at, item.delivered_at, nowMs);
           var timer = utils.formatLiveTimer(item.received_at, item.delivered_at, nowMs);
+          var orig = item.origin_type === "consejo" ? "Consejo" : "Estructura";
           html +=
-            '<article draggable="true" data-card-id="' +
-            item.id +
-            '" class="glass-strong kanban-card ' +
-            sem.ringClass +
-            '">' +
-            '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+            '<article ' + (canEdit ? 'draggable="true"' : "") + ' data-card-id="' + item.id + '" class="glass-strong kanban-card ' + sem.ringClass + '">' +
+            '  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
             '    <span class="badge" style="background:rgba(15,23,42,0.06);color:#334155;">' + utils.escapeHtml(item.code) + "</span>" +
+            '    <span class="badge ' + (item.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + orig + "</span>" +
             '    <span class="badge ' + sem.badgeClass + '">' + utils.escapeHtml(sem.label) + "</span>" +
             "  </div>" +
             '  <h3 style="font-size:14px;font-weight:800;margin-top:8px;">' + utils.escapeHtml(item.title) + "</h3>" +
             '  <p style="font-size:12px;font-weight:600;color:#64748b;margin-top:3px;">📍 ' + utils.escapeHtml(item.colonia_canton) + " · " + item.radius_meters + "m</p>" +
-            '  <p style="margin-top:8px;background:rgba(255,255,255,0.8);border-radius:12px;padding:7px 10px;font-size:11.5px;font-weight:600;color:#334155;">' +
+            (item.gestor_nombre ? '<p style="font-size:11px;font-weight:600;color:#475569;margin-top:2px;">Gestionó: ' + utils.escapeHtml(item.gestor_nombre) + "</p>" : "") +
+            '  <p style="margin-top:8px;background:rgba(255,255,255,0.82);border-radius:12px;padding:7px 10px;font-size:11.5px;font-weight:600;color:#334155;">' +
             utils.escapeHtml(utils.formatMaterials(item)) +
             "  </p>" +
             '  <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;">' +
@@ -167,19 +241,19 @@ window.SistemaNI.ui = (function () {
             (item.tipo === "comunidad"
               ? '<span class="badge badge-sky">👥 ' + item.benefited_people_count + " pers.</span>"
               : '<span class="badge badge-indigo">🗳️ ' + item.adult_voters_count + " votos</span>") +
-            (item.is_voting_center ? '<span class="badge badge-dark">Centro Votación</span>' : "") +
+            (item.is_voting_center ? '<span class="badge badge-dark">Beneficia Centro Votación</span>' : "") +
             (item.overlap_detected ? '<span class="badge badge-amarillo">Solapado</span>' : "") +
             (item.concentration_alert ? '<span class="badge badge-rojo">Concentración</span>' : "") +
             "  </div>" +
             '  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.25);font-size:11px;font-weight:700;color:#475569;">' +
             '    <span>⏱ <span data-timer-id="' + item.id + '">' + timer + "</span></span>" +
             (item.scheduled_delivery_at
-              ? '<span style="color:#0284c7;">📅 ' + new Date(item.scheduled_delivery_at).toLocaleDateString("es-SV") + "</span>"
+              ? '<span style="color:#0891b2;">📅 ' + new Date(item.scheduled_delivery_at).toLocaleDateString("es-SV") + "</span>"
               : "") +
             "  </div>" +
-            (col.id === "recibida"
+            (canEdit && col.id === "recibida"
               ? '<button type="button" data-move-process="' + item.id + '" class="btn btn-amber-soft" style="width:100%;margin-top:8px;padding:7px;">Pasar a En Proceso →</button>'
-              : col.id === "en_proceso"
+              : canEdit && col.id === "en_proceso"
                 ? '<button type="button" data-move-done="' + item.id + '" class="btn btn-emerald-soft" style="width:100%;margin-top:8px;padding:7px;">Marcar Entregada →</button>'
                 : "") +
             "</article>";
@@ -191,9 +265,11 @@ window.SistemaNI.ui = (function () {
 
     container.innerHTML = html;
 
-    document.getElementById("btn-new-sol").addEventListener("click", function () {
-      handlers.openSolicitudModal(tipo, null);
-    });
+    if (canEdit) {
+      document.getElementById("btn-new-sol").addEventListener("click", function () {
+        handlers.openSolicitudModal(tipo, null);
+      });
+    }
 
     var searchInput = document.getElementById("kanban-search");
     searchInput.addEventListener("input", function () {
@@ -206,52 +282,87 @@ window.SistemaNI.ui = (function () {
       }
     });
 
+    container.querySelectorAll("[data-orig]").forEach(function (b) {
+      b.addEventListener("click", function () { handlers.setOriginFilter(b.getAttribute("data-orig")); });
+    });
     container.querySelectorAll("[data-sem]").forEach(function (b) {
       b.addEventListener("click", function () { handlers.setSemFilter(b.getAttribute("data-sem")); });
     });
-
     document.getElementById("btn-filter-sara").addEventListener("click", handlers.toggleSara);
 
     var draggedId = null;
     container.querySelectorAll("[data-card-id]").forEach(function (card) {
       var id = card.getAttribute("data-card-id");
-      card.addEventListener("dragstart", function () { draggedId = id; });
+      if (canEdit) card.addEventListener("dragstart", function () { draggedId = id; });
       card.addEventListener("click", function (e) {
         if (e.target.closest("[data-move-process]") || e.target.closest("[data-move-done]")) return;
         var found = state.solicitudes.find(function (x) { return x.id === id; });
-        if (found) handlers.openSolicitudModal(found.tipo, found);
+        if (!found) return;
+        if (canEdit) handlers.openSolicitudModal(found.tipo, found);
+        else openPublicDetailModal(found);
       });
     });
 
-    container.querySelectorAll("[data-drop-col]").forEach(function (colEl) {
-      colEl.addEventListener("dragover", function (e) { e.preventDefault(); });
-      colEl.addEventListener("drop", function () {
-        if (!draggedId) return;
-        var nextStatus = colEl.getAttribute("data-drop-col");
-        var found = state.solicitudes.find(function (x) { return x.id === draggedId; });
-        draggedId = null;
-        if (found) handlers.moveStatus(found, nextStatus);
+    if (canEdit) {
+      container.querySelectorAll("[data-drop-col]").forEach(function (colEl) {
+        colEl.addEventListener("dragover", function (e) { e.preventDefault(); });
+        colEl.addEventListener("drop", function () {
+          if (!draggedId) return;
+          var nextStatus = colEl.getAttribute("data-drop-col");
+          var found = state.solicitudes.find(function (x) { return x.id === draggedId; });
+          draggedId = null;
+          if (found) handlers.moveStatus(found, nextStatus);
+        });
       });
-    });
 
-    container.querySelectorAll("[data-move-process]").forEach(function (btn) {
-      btn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        var found = state.solicitudes.find(function (x) { return x.id === btn.getAttribute("data-move-process"); });
-        if (found) handlers.openMoveToProcess(found);
+      container.querySelectorAll("[data-move-process]").forEach(function (btn) {
+        btn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var found = state.solicitudes.find(function (x) { return x.id === btn.getAttribute("data-move-process"); });
+          if (found) handlers.openMoveToProcess(found);
+        });
       });
-    });
 
-    container.querySelectorAll("[data-move-done]").forEach(function (btn) {
-      btn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        var found = state.solicitudes.find(function (x) { return x.id === btn.getAttribute("data-move-done"); });
-        if (found) handlers.moveStatus(found, "entregada");
+      container.querySelectorAll("[data-move-done]").forEach(function (btn) {
+        btn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var found = state.solicitudes.find(function (x) { return x.id === btn.getAttribute("data-move-done"); });
+          if (found) handlers.moveStatus(found, "entregada");
+        });
       });
-    });
+    }
+  }
+
+  function openPublicDetailModal(s) {
+    var modalRoot = document.getElementById("modal-root");
+    var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at);
+    modalRoot.innerHTML =
+      '<div class="modal-backdrop">' +
+      '  <div class="glass-strong modal-box modal-box-sm">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
+      "      <div>" +
+      '        <span class="badge badge-dark">' + utils.escapeHtml(s.code) + "</span> " +
+      '        <span class="badge ' + (s.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + (s.origin_type === "consejo" ? "Consejo" : "Estructura") + "</span> " +
+      (s.sara_zelaya_present ? '<span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
+      '        <h3 style="font-size:18px;font-weight:800;margin-top:8px;">' + utils.escapeHtml(s.title) + "</h3>" +
+      "      </div>" +
+      '      <button type="button" id="pub-det-x" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
+      "    </div>" +
+      '    <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;font-size:12.5px;">' +
+      "      <div><strong>Sector:</strong> " + utils.escapeHtml(s.colonia_canton) + " (Radio " + s.radius_meters + "m)</div>" +
+      "      <div><strong>Estado:</strong> " + utils.escapeHtml(s.status.replace("_", " ").toUpperCase()) + " · <span class=\"badge " + sem.badgeClass + "\">" + utils.escapeHtml(sem.label) + "</span></div>" +
+      "      <div><strong>Materiales:</strong> " + utils.escapeHtml(utils.formatMaterials(s)) + "</div>" +
+      (s.is_voting_center ? "<div><strong>Centro de Votación beneficiado:</strong> " + utils.escapeHtml(s.voting_center_name || "Sí") + "</div>" : "") +
+      (s.gestor_nombre ? "<div><strong>Gestionado por:</strong> " + utils.escapeHtml(s.gestor_nombre) + "</div>" : "") +
+      (s.scheduled_delivery_at ? "<div><strong>Entrega programada:</strong> " + new Date(s.scheduled_delivery_at).toLocaleString("es-SV") + "</div>" : "") +
+      "    </div>" +
+      "  </div>" +
+      "</div>";
+    document.getElementById("pub-det-x").addEventListener("click", function () { modalRoot.innerHTML = ""; });
   }
 
   function renderGisView(container, state, handlers) {
+    var canEdit = Boolean(state.profile);
     var visible = state.solicitudes.filter(function (s) {
       if (state.gisTipo !== "all" && s.tipo !== state.gisTipo) return false;
       if (state.gisOverlaps && !s.overlap_detected) return false;
@@ -312,7 +423,7 @@ window.SistemaNI.ui = (function () {
                 "<div>" +
                 '  <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;margin-bottom:3px;">' +
                 "    <span>" + utils.escapeHtml(pair[0]) + "</span>" +
-                '    <span style="color:' + (over ? "#ef4444" : "#0284c7") + ';">' + pair[1] + " / 5 mes</span>" +
+                '    <span style="color:' + (over ? "#ef4444" : "#0891b2") + ';">' + pair[1] + " / 5 mes</span>" +
                 "  </div>" +
                 '  <div class="progress-track"><div class="progress-fill ' + (over ? "over" : "") + '" style="width:' + pct + '%;"></div></div>' +
                 "</div>"
@@ -345,12 +456,13 @@ window.SistemaNI.ui = (function () {
     document.getElementById("gis-btn-overlap").addEventListener("click", function () { handlers.toggleGisFilter("gisOverlaps"); });
     document.getElementById("gis-btn-sara").addEventListener("click", function () { handlers.toggleGisFilter("gisSara"); });
 
-    gis.renderOverview("gis-overview-map", visible, function (sol) {
+    gis.renderOverview("gis-overview-map", visible, canEdit, function (sol) {
       handlers.openSolicitudModal(sol.tipo, sol);
     });
   }
 
   function renderCalendarView(container, state, handlers) {
+    var canEdit = Boolean(state.profile);
     var events = state.calOnlySara
       ? state.calendarEvents.filter(function (e) { return e.sara_zelaya_present; })
       : state.calendarEvents;
@@ -362,22 +474,23 @@ window.SistemaNI.ui = (function () {
       '<div class="glass panel">' +
       '  <div class="section-header">' +
       "    <div>" +
-      '      <h1 style="font-size:22px;font-weight:800;">Agenda y Sincronización Móvil (iOS / Android)</h1>' +
-      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Alarma crítica programada 5 horas antes y marca visual de Sara Zelaya</p>' +
+      '      <h1 style="font-size:22px;font-weight:800;">Calendario de Entregas (iPhone / Android)</h1>' +
+      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Conecta las actividades a tu teléfono con alarma automática 5 horas antes</p>' +
       "    </div>" +
       '    <div style="display:flex;flex-wrap:wrap;gap:8px;">' +
-      (notifNeedPerm ? '<button id="btn-enable-notif" type="button" class="btn btn-amber-soft">🔔 Activar Alertas en Navegador</button>' : "") +
+      (notifNeedPerm ? '<button id="btn-enable-notif" type="button" class="btn btn-amber-soft">🔔 Activar Alertas en Tiempo Real</button>' : "") +
       '      <button id="btn-cal-sara" type="button" class="btn ' + (state.calOnlySara ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Solo Sara Zelaya</button>' +
-      '      <button id="btn-export-all-ics" type="button" class="btn btn-primary" ' + (events.length === 0 ? "disabled" : "") + ">⬇ Exportar Todos (.ics iOS/Android)</button>" +
+      '      <button id="btn-export-all-ics" type="button" class="btn btn-primary" ' + (events.length === 0 ? "disabled" : "") + ">⬇ Conectar Agenda (.ics iPhone/Android)</button>" +
       "    </div>" +
       "  </div>" +
-      '  <div style="display:flex;flex-direction:column;gap:12px;margin-top:18px;">' +
+      '  <div class="alert alert-info" style="margin-top:14px;">📱 Cualquier persona puede descargar o agregar estas actividades a su calendario de <strong>iPhone (Apple Calendar)</strong> o <strong>Android (Google Calendar)</strong>; cada evento ya lleva configurada la <strong>alarma 5 horas antes</strong> con toda la información y ubicación.</div>' +
+      '  <div style="display:flex;flex-direction:column;gap:12px;margin-top:16px;">' +
       (events.length === 0
-        ? '<div class="sub-card" style="text-align:center;padding:34px;color:#64748b;font-weight:700;">No hay entregas programadas aún. Mueve una solicitud a "En Proceso" para crear su evento automáticamente.</div>'
+        ? '<div class="sub-card" style="text-align:center;padding:34px;color:#64748b;font-weight:700;">No hay entregas programadas aún.</div>'
         : events
             .map(function (ev) {
               return (
-                '<div class="glass-strong ' + (ev.sara_zelaya_present ? "sem-verde" : "") + '" style="padding:18px;border-radius:20px;border-left:5px solid ' + (ev.sara_zelaya_present ? "#22c55e" : "#0284c7") + ';display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:center;">' +
+                '<div class="glass-strong" style="padding:18px;border-radius:20px;border-left:5px solid ' + (ev.sara_zelaya_present ? "#22c55e" : "#06b6d4") + ';display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:center;">' +
                 '  <div style="flex:1;min-width:250px;">' +
                 '    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;">' +
                 (ev.sara_zelaya_present ? '<span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
@@ -389,10 +502,10 @@ window.SistemaNI.ui = (function () {
                 '    <p style="font-size:12px;color:#64748b;margin-top:2px;">📍 ' + utils.escapeHtml(ev.location_text) + "</p>" +
                 '    <pre style="white-space:pre-wrap;font-family:inherit;font-size:11.5px;background:rgba(255,255,255,0.75);padding:10px;border-radius:12px;margin-top:8px;color:#334155;">' + utils.escapeHtml(ev.description) + "</pre>" +
                 "  </div>" +
-                '  <div style="display:flex;flex-direction:column;gap:8px;min-width:200px;">' +
-                '    <a href="' + utils.buildGoogleCalendarUrl(ev) + '" target="_blank" rel="noreferrer" data-gcal-id="' + ev.id + '" class="btn btn-sky">Google Calendar ↗</a>' +
-                '    <button type="button" data-ics-id="' + ev.id + '" class="btn btn-primary">Apple / Móvil (.ics)</button>' +
-                '    <button type="button" data-confirm-sync="' + ev.id + '" class="btn btn-emerald-soft">✓ Confirmar Sincronizado</button>' +
+                '  <div style="display:flex;flex-direction:column;gap:8px;min-width:205px;">' +
+                '    <a href="' + utils.buildGoogleCalendarUrl(ev) + '" target="_blank" rel="noreferrer" data-gcal-id="' + ev.id + '" class="btn btn-sky">Agregar a Google Calendar ↗</a>' +
+                '    <button type="button" data-ics-id="' + ev.id + '" class="btn btn-primary">Agregar a iPhone / Móvil (.ics)</button>' +
+                (canEdit ? '<button type="button" data-confirm-sync="' + ev.id + '" class="btn btn-emerald-soft">✓ Confirmar Sincronizado</button>' : "") +
                 "  </div>" +
                 "</div>"
               );
@@ -414,7 +527,7 @@ window.SistemaNI.ui = (function () {
 
     container.querySelectorAll("[data-gcal-id]").forEach(function (el) {
       el.addEventListener("click", function () {
-        api.updateCalendarSyncStatus(el.getAttribute("data-gcal-id"), "sincronizado").then(handlers.refresh);
+        if (canEdit) api.updateCalendarSyncStatus(el.getAttribute("data-gcal-id"), "sincronizado").then(handlers.refresh);
       });
     });
     container.querySelectorAll("[data-ics-id]").forEach(function (el) {
@@ -422,7 +535,7 @@ window.SistemaNI.ui = (function () {
         var ev = state.calendarEvents.find(function (x) { return x.id === el.getAttribute("data-ics-id"); });
         if (!ev) return;
         utils.downloadIcs([ev], "entrega-" + ev.id.slice(0, 8) + ".ics");
-        api.updateCalendarSyncStatus(ev.id, "sincronizado").then(handlers.refresh);
+        if (canEdit) api.updateCalendarSyncStatus(ev.id, "sincronizado").then(handlers.refresh);
       });
     });
     container.querySelectorAll("[data-confirm-sync]").forEach(function (el) {
@@ -432,7 +545,300 @@ window.SistemaNI.ui = (function () {
     });
   }
 
+  function renderEstructuraView(container, state, handlers) {
+    var canEdit = Boolean(state.profile);
+    var members = state.estructura || [];
+
+    container.innerHTML =
+      '<div class="glass panel">' +
+      '  <div class="section-header">' +
+      "    <div>" +
+      '      <h1 style="font-size:22px;font-weight:800;">Estructura Territorial · Santiago de María</h1>' +
+      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Equipo organizativo, cargos y coordinación territorial (Vista Pública)</p>' +
+      "    </div>" +
+      (canEdit ? '<button id="btn-new-member" type="button" class="btn btn-primary">+ Agregar Integrante</button>' : "") +
+      "  </div>" +
+      '  <div class="estructura-grid">' +
+      (members.length === 0
+        ? '<div class="sub-card">Sin integrantes registrados aún.</div>'
+        : members
+            .map(function (m) {
+              var initials = (m.full_name || "NI")
+                .split(" ")
+                .slice(0, 2)
+                .map(function (p) { return p[0] || ""; })
+                .join("")
+                .toUpperCase();
+              return (
+                '<article class="glass-strong member-card">' +
+                '  <div class="member-avatar">' +
+                (m.photo_url ? '<img src="' + utils.escapeHtml(m.photo_url) + '" alt="' + utils.escapeHtml(m.full_name) + '" />' : utils.escapeHtml(initials)) +
+                "  </div>" +
+                '  <span class="badge badge-sky">' + utils.escapeHtml(m.area || "Estructura") + "</span>" +
+                '  <h3 style="font-size:16px;font-weight:800;">' + utils.escapeHtml(m.full_name) + "</h3>" +
+                '  <p style="font-size:12.5px;font-weight:700;color:#0891b2;">' + utils.escapeHtml(m.cargo) + "</p>" +
+                (m.bio ? '<p style="font-size:11.5px;color:#64748b;line-height:1.45;">' + utils.escapeHtml(m.bio) + "</p>" : "") +
+                (canEdit ? '<button type="button" data-edit-member="' + m.id + '" class="btn btn-soft" style="margin-top:6px;padding:6px 12px;">Editar / Foto</button>' : "") +
+                "</article>"
+              );
+            })
+            .join("")) +
+      "  </div>" +
+      "</div>";
+
+    if (canEdit) {
+      document.getElementById("btn-new-member").addEventListener("click", function () {
+        openEstructuraModal(null, handlers.refresh);
+      });
+      container.querySelectorAll("[data-edit-member]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var m = members.find(function (x) { return x.id === b.getAttribute("data-edit-member"); });
+          if (m) openEstructuraModal(m, handlers.refresh);
+        });
+      });
+    }
+  }
+
+  function openEstructuraModal(existing, onSaved) {
+    var modalRoot = document.getElementById("modal-root");
+    modalRoot.innerHTML =
+      '<div class="modal-backdrop">' +
+      '  <div class="glass-strong modal-box modal-box-sm">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:center;">' +
+      '      <h3 style="font-size:18px;font-weight:800;">' + (existing ? "Editar Integrante" : "Nuevo Integrante de Estructura") + "</h3>" +
+      '      <button type="button" id="est-x" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
+      "    </div>" +
+      '    <form id="est-form" style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">' +
+      '      <div><label class="field-label">Nombre Completo *</label><input id="est-name" type="text" required class="input-glass" value="' + utils.escapeHtml(existing ? existing.full_name : "") + '" /></div>' +
+      '      <div><label class="field-label">Cargo / Rol *</label><input id="est-cargo" type="text" required class="input-glass" value="' + utils.escapeHtml(existing ? existing.cargo : "") + '" /></div>' +
+      '      <div class="grid-2">' +
+      '        <div><label class="field-label">Área</label><input id="est-area" type="text" class="input-glass" value="' + utils.escapeHtml(existing ? existing.area : "Estructura Territorial") + '" /></div>' +
+      '        <div><label class="field-label">Orden</label><input id="est-order" type="number" min="1" class="input-glass" value="' + (existing ? existing.display_order : 10) + '" /></div>' +
+      "      </div>" +
+      '      <div><label class="field-label">Descripción breve</label><textarea id="est-bio" rows="2" class="input-glass">' + utils.escapeHtml(existing && existing.bio ? existing.bio : "") + "</textarea></div>" +
+      '      <div><label class="field-label">Fotografía (se optimiza automáticamente)</label><input id="est-photo" type="file" accept="image/*" class="input-glass" /></div>' +
+      '      <div id="est-err" class="alert alert-danger hidden"></div>' +
+      '      <div style="display:flex;justify-content:flex-end;gap:8px;">' +
+      '        <button type="button" id="est-cancel" class="btn btn-soft">Cancelar</button>' +
+      '        <button type="submit" id="est-save" class="btn btn-primary">Guardar</button>' +
+      "      </div>" +
+      "    </form>" +
+      "  </div>" +
+      "</div>";
+
+    function close() { modalRoot.innerHTML = ""; }
+    document.getElementById("est-x").addEventListener("click", close);
+    document.getElementById("est-cancel").addEventListener("click", close);
+
+    document.getElementById("est-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var saveBtn = document.getElementById("est-save");
+      saveBtn.disabled = true;
+      var payload = {
+        full_name: document.getElementById("est-name").value.trim(),
+        cargo: document.getElementById("est-cargo").value.trim(),
+        area: document.getElementById("est-area").value.trim(),
+        display_order: Number(document.getElementById("est-order").value) || 100,
+        bio: document.getElementById("est-bio").value.trim()
+      };
+      var file = document.getElementById("est-photo").files[0] || null;
+      var req = existing ? api.updateEstructuraMember(existing.id, payload, file) : api.createEstructuraMember(payload, file);
+      req
+        .then(function () { close(); onSaved(); })
+        .catch(function (err) {
+          var er = document.getElementById("est-err");
+          er.textContent = err.message;
+          er.classList.remove("hidden");
+          saveBtn.disabled = false;
+        });
+    });
+  }
+
+  function renderInventarioView(container, state, handlers) {
+    if (!state.profile) {
+      container.innerHTML = '<div class="glass panel alert alert-danger">Inicia sesión como Administrador o Superadmin para acceder al Inventario.</div>';
+      return;
+    }
+
+    var items = state.inventoryItems || [];
+    var movements = state.inventoryMovements || [];
+
+    container.innerHTML =
+      '<div class="glass panel">' +
+      '  <div class="section-header">' +
+      "    <div>" +
+      '      <h1 style="font-size:22px;font-weight:800;">Inventario de Materiales</h1>' +
+      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Control de ingresos, egresos y existencias (Cemento, Láminas, Lámparas y nuevos materiales)</p>' +
+      "    </div>" +
+      '    <button id="btn-new-inv-item" type="button" class="btn btn-primary">+ Agregar Nuevo Material</button>' +
+      "  </div>" +
+      (state.invMsg ? '<div class="alert alert-success" style="margin-top:12px;">' + utils.escapeHtml(state.invMsg) + "</div>" : "") +
+      (state.invErr ? '<div class="alert alert-danger" style="margin-top:12px;">' + utils.escapeHtml(state.invErr) + "</div>" : "") +
+      '  <div class="inventory-grid">' +
+      items
+        .map(function (it) {
+          var low = it.stock_current <= it.min_alert;
+          return (
+            '<div class="glass-strong" style="padding:18px;border-radius:22px;display:flex;flex-direction:column;gap:10px;">' +
+            '  <div style="display:flex;justify-content:space-between;align-items:center;">' +
+            '    <span class="badge ' + (it.is_base ? "badge-sky" : "badge-indigo") + '">' + (it.is_base ? "Base" : "Adicional") + "</span>" +
+            '    <span class="badge ' + (low ? "badge-rojo" : "badge-verde") + '">' + (low ? "Stock Bajo" : "Disponible") + "</span>" +
+            "  </div>" +
+            '  <h3 style="font-size:16px;font-weight:800;">' + utils.escapeHtml(it.name) + "</h3>" +
+            '  <div style="font-size:28px;font-weight:800;color:' + (low ? "#ef4444" : "#0891b2") + ';">' + it.stock_current + ' <span style="font-size:13px;color:#64748b;font-weight:700;">' + utils.escapeHtml(it.unit) + "</span></div>" +
+            '  <div class="grid-2">' +
+            '    <button type="button" data-inv-mov="ingreso" data-inv-id="' + it.id + '" class="btn btn-emerald-soft">+ Ingreso</button>' +
+            '    <button type="button" data-inv-mov="egreso" data-inv-id="' + it.id + '" class="btn btn-danger-soft">- Egreso</button>' +
+            "  </div>" +
+            "</div>"
+          );
+        })
+        .join("") +
+      "  </div>" +
+      "</div>" +
+      '<div class="glass panel">' +
+      '  <h2 class="field-label" style="font-size:13px;margin-bottom:12px;">Historial Reciente de Movimientos</h2>' +
+      '  <div class="table-wrap">' +
+      "    <table>" +
+      "      <thead><tr><th>Fecha</th><th>Material</th><th>Movimiento</th><th>Cantidad</th><th>Motivo</th></tr></thead>" +
+      "      <tbody>" +
+      (movements.length === 0
+        ? '<tr><td colspan="5" style="text-align:center;color:#64748b;">Sin movimientos registrados todavía.</td></tr>'
+        : movements
+            .map(function (mv) {
+              var itemName = (mv.inventory_items && mv.inventory_items.name) || "Material";
+              var unit = (mv.inventory_items && mv.inventory_items.unit) || "";
+              return (
+                "<tr>" +
+                '<td style="white-space:nowrap;color:#64748b;">' + new Date(mv.created_at).toLocaleString("es-SV") + "</td>" +
+                '<td style="font-weight:800;">' + utils.escapeHtml(itemName) + "</td>" +
+                '<td><span class="badge ' + (mv.movement_type === "ingreso" ? "badge-verde" : "badge-rojo") + '">' + mv.movement_type.toUpperCase() + "</span></td>" +
+                '<td style="font-weight:800;">' + (mv.movement_type === "ingreso" ? "+" : "-") + mv.quantity + " " + utils.escapeHtml(unit) + "</td>" +
+                "<td>" + utils.escapeHtml(mv.reason) + "</td>" +
+                "</tr>"
+              );
+            })
+            .join("")) +
+      "      </tbody>" +
+      "    </table>" +
+      "  </div>" +
+      "</div>";
+
+    document.getElementById("btn-new-inv-item").addEventListener("click", function () {
+      openNewMaterialModal(handlers.refresh);
+    });
+
+    container.querySelectorAll("[data-inv-mov]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var item = items.find(function (x) { return x.id === b.getAttribute("data-inv-id"); });
+        if (item) openMovementModal(item, b.getAttribute("data-inv-mov"), handlers.refresh);
+      });
+    });
+  }
+
+  function openNewMaterialModal(onSaved) {
+    var modalRoot = document.getElementById("modal-root");
+    modalRoot.innerHTML =
+      '<div class="modal-backdrop">' +
+      '  <div class="glass-strong modal-box modal-box-sm">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:center;">' +
+      '      <h3 style="font-size:18px;font-weight:800;">Agregar Nuevo Material</h3>' +
+      '      <button type="button" id="nm-x" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
+      "    </div>" +
+      '    <form id="nm-form" style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">' +
+      '      <div><label class="field-label">Nombre del Material *</label><input id="nm-name" type="text" required class="input-glass" placeholder="Ej. Víveres, Tubería PVC, Pintura..." /></div>' +
+      '      <div class="grid-3">' +
+      '        <div><label class="field-label">Unidad</label><input id="nm-unit" type="text" class="input-glass" value="unidades" /></div>' +
+      '        <div><label class="field-label">Stock Inicial</label><input id="nm-stock" type="text" inputmode="numeric" placeholder="0" class="input-glass" /></div>' +
+      '        <div><label class="field-label">Alerta Mín.</label><input id="nm-min" type="text" inputmode="numeric" placeholder="10" class="input-glass" /></div>' +
+      "      </div>" +
+      '      <div id="nm-err" class="alert alert-danger hidden"></div>' +
+      '      <div style="display:flex;justify-content:flex-end;gap:8px;">' +
+      '        <button type="button" id="nm-cancel" class="btn btn-soft">Cancelar</button>' +
+      '        <button type="submit" id="nm-save" class="btn btn-primary">Guardar Material</button>' +
+      "      </div>" +
+      "    </form>" +
+      "  </div>" +
+      "</div>";
+
+    utils.bindCleanNumeric(document.getElementById("nm-stock"));
+    utils.bindCleanNumeric(document.getElementById("nm-min"));
+    function close() { modalRoot.innerHTML = ""; }
+    document.getElementById("nm-x").addEventListener("click", close);
+    document.getElementById("nm-cancel").addEventListener("click", close);
+
+    document.getElementById("nm-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var saveBtn = document.getElementById("nm-save");
+      saveBtn.disabled = true;
+      api
+        .inventoryCreateItem(
+          document.getElementById("nm-name").value,
+          document.getElementById("nm-unit").value,
+          Number(document.getElementById("nm-stock").value) || 0,
+          Number(document.getElementById("nm-min").value) || 10
+        )
+        .then(function () { close(); onSaved(); })
+        .catch(function (err) {
+          var er = document.getElementById("nm-err");
+          er.textContent = err.message;
+          er.classList.remove("hidden");
+          saveBtn.disabled = false;
+        });
+    });
+  }
+
+  function openMovementModal(item, type, onSaved) {
+    var modalRoot = document.getElementById("modal-root");
+    modalRoot.innerHTML =
+      '<div class="modal-backdrop">' +
+      '  <div class="glass-strong modal-box modal-box-sm">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:center;">' +
+      '      <h3 style="font-size:18px;font-weight:800;">' + (type === "ingreso" ? "Ingreso" : "Egreso") + " · " + utils.escapeHtml(item.name) + "</h3>" +
+      '      <button type="button" id="mv-x" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
+      "    </div>" +
+      '    <p style="font-size:12px;color:#64748b;margin-top:4px;">Stock actual: <strong>' + item.stock_current + " " + utils.escapeHtml(item.unit) + "</strong></p>" +
+      '    <form id="mv-form" style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">' +
+      '      <div><label class="field-label">Cantidad (' + utils.escapeHtml(item.unit) + ") *</label><input id=\"mv-qty\" type=\"text\" inputmode=\"numeric\" placeholder=\"0\" required class=\"input-glass\" /></div>" +
+      '      <div><label class="field-label">Motivo / Referencia *</label><input id="mv-reason" type="text" required class="input-glass" placeholder="' + (type === "ingreso" ? "Compra / Donación recibida" : "Entrega comunitaria / familiar") + '" /></div>' +
+      '      <div id="mv-err" class="alert alert-danger hidden"></div>' +
+      '      <div style="display:flex;justify-content:flex-end;gap:8px;">' +
+      '        <button type="button" id="mv-cancel" class="btn btn-soft">Cancelar</button>' +
+      '        <button type="submit" id="mv-save" class="btn btn-primary">Registrar ' + (type === "ingreso" ? "Ingreso" : "Egreso") + "</button>" +
+      "      </div>" +
+      "    </form>" +
+      "  </div>" +
+      "</div>";
+
+    var qtyEl = document.getElementById("mv-qty");
+    utils.bindCleanNumeric(qtyEl);
+    qtyEl.focus();
+    function close() { modalRoot.innerHTML = ""; }
+    document.getElementById("mv-x").addEventListener("click", close);
+    document.getElementById("mv-cancel").addEventListener("click", close);
+
+    document.getElementById("mv-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var saveBtn = document.getElementById("mv-save");
+      saveBtn.disabled = true;
+      api
+        .inventoryAddMovement(item.id, type, Number(qtyEl.value) || 0, document.getElementById("mv-reason").value)
+        .then(function () { close(); onSaved(); })
+        .catch(function (err) {
+          var er = document.getElementById("mv-err");
+          er.textContent = err.message;
+          er.classList.remove("hidden");
+          saveBtn.disabled = false;
+        });
+    });
+  }
+
   function renderReportsView(container, state, handlers) {
+    if (!state.profile) {
+      container.innerHTML = '<div class="glass panel alert alert-danger">Los reportes son exclusivos para Administrador y Superadmin.</div>';
+      return;
+    }
+
     var days = state.reportDays || 7;
     var cutoff = Date.now() - days * 86400000;
     var periodItems = state.solicitudes.filter(function (s) {
@@ -468,11 +874,7 @@ window.SistemaNI.ui = (function () {
       '      <div class="pill-group">' +
       [7, 30, 90]
         .map(function (d) {
-          return (
-            '<button type="button" data-rep-days="' + d + '" class="pill-btn ' + (days === d ? "active" : "") + '">' +
-            (d === 7 ? "Semanal (7d)" : d + " días") +
-            "</button>"
-          );
+          return '<button type="button" data-rep-days="' + d + '" class="pill-btn ' + (days === d ? "active" : "") + '">' + (d === 7 ? "Semanal (7d)" : d + " días") + "</button>";
         })
         .join("") +
       "      </div>" +
@@ -483,10 +885,10 @@ window.SistemaNI.ui = (function () {
       '  <div class="kpi-grid">' +
       '    <div class="kpi-box"><div class="kpi-label">Solicitudes (' + days + 'd)</div><div class="kpi-value">' + periodItems.length + "</div></div>" +
       '    <div class="kpi-box"><div class="kpi-label">Entregadas</div><div class="kpi-value" style="color:#10b981;">' + totals.delivered + "</div></div>" +
-      '    <div class="kpi-box"><div class="kpi-label">Beneficiados</div><div class="kpi-value" style="color:#0284c7;">' + totals.benefited + "</div></div>" +
+      '    <div class="kpi-box"><div class="kpi-label">Beneficiados</div><div class="kpi-value" style="color:#0891b2;">' + totals.benefited + "</div></div>" +
       '    <div class="kpi-box"><div class="kpi-label">Votos Familiares</div><div class="kpi-value" style="color:#4f46e5;">' + totals.votes + "</div></div>" +
       '    <div class="kpi-box"><div class="kpi-label">Cemento / Láminas</div><div class="kpi-value">' + totals.cemento + " / " + totals.laminas + "</div></div>" +
-      '    <div class="kpi-box"><div class="kpi-label">Luminarias</div><div class="kpi-value" style="color:#d97706;">' + totals.luminarias + "</div></div>" +
+      '    <div class="kpi-box"><div class="kpi-label">Lámparas</div><div class="kpi-value" style="color:#d97706;">' + totals.luminarias + "</div></div>" +
       "  </div>" +
       "</div>" +
       '<div class="glass panel">' +
@@ -495,11 +897,7 @@ window.SistemaNI.ui = (function () {
       '    <select id="rep-sol-select" class="input-glass no-print" style="max-width:360px;">' +
       state.solicitudes
         .map(function (s) {
-          return (
-            '<option value="' + s.id + '" ' + (selected && selected.id === s.id ? "selected" : "") + ">" +
-            utils.escapeHtml(s.code + " · " + s.title + " (" + s.colonia_canton + ")") +
-            "</option>"
-          );
+          return '<option value="' + s.id + '" ' + (selected && selected.id === s.id ? "selected" : "") + ">" + utils.escapeHtml(s.code + " · " + s.title + " (" + s.colonia_canton + ")") + "</option>";
         })
         .join("") +
       "    </select>" +
@@ -511,6 +909,7 @@ window.SistemaNI.ui = (function () {
           "    <div>" +
           '      <span class="badge badge-dark">' + utils.escapeHtml(selected.code) + "</span> " +
           '      <span class="badge badge-sky">' + utils.escapeHtml(selected.tipo.toUpperCase()) + "</span> " +
+          '      <span class="badge ' + (selected.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + (selected.origin_type === "consejo" ? "CONSEJO" : "ESTRUCTURA") + "</span> " +
           (selected.sara_zelaya_present ? '<span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
           '      <h3 style="font-size:18px;font-weight:800;margin-top:6px;">' + utils.escapeHtml(selected.title) + "</h3>" +
           "    </div>" +
@@ -526,9 +925,8 @@ window.SistemaNI.ui = (function () {
             ? selected.benefited_people_count + " personas beneficiadas"
             : selected.adult_voters_count + " votos proyectados (" + selected.family_members_total + " miembros)") +
           "</div></div>" +
-          '    <div><div class="field-label">Responsable / Fecha</div><div style="font-size:12.5px;font-weight:700;">' +
-          utils.escapeHtml(selected.assigned_responsible || "Sin asignar") +
-          (selected.scheduled_delivery_at ? " · " + new Date(selected.scheduled_delivery_at).toLocaleDateString("es-SV") : "") +
+          '    <div><div class="field-label">Gestor / Responsable</div><div style="font-size:12.5px;font-weight:700;">' +
+          utils.escapeHtml(selected.gestor_nombre || "—") + " · " + utils.escapeHtml(selected.assigned_responsible || "Sin asignar") +
           "</div></div>" +
           "  </div>" +
           '  <div style="margin-top:16px;">' +
@@ -561,13 +959,14 @@ window.SistemaNI.ui = (function () {
     if (sel) sel.addEventListener("change", function () { handlers.setReportSolId(sel.value); });
     document.getElementById("btn-print-rep").addEventListener("click", function () { window.print(); });
     document.getElementById("btn-export-csv").addEventListener("click", function () {
-      var headers = ["Código", "Tipo", "Estado", "Título", "Colonia/Cantón", "Materiales", "Beneficiados", "Votos", "Sara Zelaya", "Semáforo", "Recibida", "Entregada"];
+      var headers = ["Código", "Tipo", "Origen", "Estado", "Título", "Colonia/Cantón", "Gestionó", "Materiales", "Beneficiados", "Votos", "Sara Zelaya", "Semáforo", "Recibida", "Entregada"];
       var rows = periodItems.map(function (s) {
         var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at);
         return [
-          s.code, s.tipo, s.status,
+          s.code, s.tipo, s.origin_type || "estructura", s.status,
           '"' + s.title.replace(/"/g, '""') + '"',
           '"' + s.colonia_canton.replace(/"/g, '""') + '"',
+          '"' + (s.gestor_nombre || "").replace(/"/g, '""') + '"',
           '"' + utils.formatMaterials(s).replace(/"/g, '""') + '"',
           s.benefited_people_count, s.adult_voters_count,
           s.sara_zelaya_present ? "Sí" : "No",
@@ -601,7 +1000,7 @@ window.SistemaNI.ui = (function () {
       '<div class="glass panel">' +
       '  <div class="section-header">' +
       "    <div>" +
-      '      <h1 style="font-size:22px;font-weight:800;">Centro de Control Superadmin</h1>' +
+      '      <h1 style="font-size:22px;font-weight:800;">Panel Superadmin</h1>' +
       '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Administradores ilimitados, auditoría inmutable e inteligencia estratégica territorial</p>' +
       "    </div>" +
       '    <div class="pill-group">' +
@@ -716,7 +1115,7 @@ window.SistemaNI.ui = (function () {
             return (
               "<tr>" +
               '<td style="font-weight:800;">' + utils.escapeHtml(sec.name) + ' <span style="font-size:10px;color:#94a3b8;text-transform:uppercase;">' + utils.escapeHtml(sec.sector_type) + "</span></td>" +
-              '<td style="font-weight:800;color:#0284c7;">' + sec.priority_score + "</td>" +
+              '<td style="font-weight:800;color:#0891b2;">' + sec.priority_score + "</td>" +
               '<td style="font-weight:800;color:' + (over ? "#ef4444" : "#334155") + ';">' + sec.last_30d_count + "</td>" +
               "<td>" + sec.days_since_last + " d</td>" +
               "<td>" + utils.escapeHtml(sec.has_voting_center ? sec.voting_center_name || "Sí" : "—") + "</td>" +
@@ -817,14 +1216,22 @@ window.SistemaNI.ui = (function () {
     var modalRoot = document.getElementById("modal-root");
     var effectiveTipo = existing ? existing.tipo : tipo;
     var colonias = state.colonias || [];
+    var estructura = state.estructura || [];
+
     var currentLat = existing ? existing.lat : (colonias[0] ? colonias[0].center_lat : cfg.CENTER_LAT);
     var currentLng = existing ? existing.lng : (colonias[0] ? colonias[0].center_lng : cfg.CENTER_LNG);
     var currentRadius = existing ? existing.radius_meters : (effectiveTipo === "comunidad" ? 350 : 120);
-    var currentColonia = existing ? existing.colonia_canton : (colonias[0] ? colonias[0].name : "Barrio El Centro");
+    var currentColonia = existing ? existing.colonia_canton : "";
+    var originType = existing ? (existing.origin_type || "estructura") : "estructura";
+    var gestorTipo = existing ? (existing.gestor_tipo || "estructura") : "estructura";
+    var gestorEstId = existing ? (existing.gestor_estructura_id || "") : (estructura[0] ? estructura[0].id : "");
     var isVoting = existing ? existing.is_voting_center : false;
     var saraChoice = existing && existing.sara_zelaya_verified ? (existing.sara_zelaya_present ? "si" : "no") : "unset";
     var statusVal = existing ? existing.status : "recibida";
     var pii = (existing && existing.sensitive_payload) || {};
+
+    // Valores numéricos: en blanco si es nuevo o 0 para evitar ceros molestos al escribir
+    function blankIfZero(n) { return n && n > 0 ? String(n) : ""; }
 
     modalRoot.innerHTML =
       '<div class="modal-backdrop" id="sol-backdrop">' +
@@ -844,48 +1251,77 @@ window.SistemaNI.ui = (function () {
       '      <div id="sol-risk-alerts" style="display:flex;flex-direction:column;gap:10px;"></div>' +
       '      <div class="grid-2">' +
       '        <div style="display:flex;flex-direction:column;gap:12px;">' +
-      '          <div><label class="field-label">' + (effectiveTipo === "comunidad" ? "Nombre de la Comunidad / Proyecto *" : "Referencia Familiar / Alias *") + '</label><input id="sol-title" type="text" required class="input-glass" value="' + utils.escapeHtml(existing ? existing.title : "") + '" placeholder="' + (effectiveTipo === "comunidad" ? "Ej. ADESCO Colonia Santa Teresa" : "Ej. Familia Hernández Mejía") + '" /></div>' +
-      '          <div class="grid-2">' +
-      '            <div><label class="field-label">Sector / Colonia *</label><select id="sol-colonia-sel" class="input-glass">' +
-      colonias.map(function (c) { return '<option value="' + utils.escapeHtml(c.name) + '" ' + (c.name === currentColonia ? "selected" : "") + ">" + utils.escapeHtml(c.name) + "</option>"; }).join("") +
-      '              <option value="__custom__" ' + (colonias.some(function (c) { return c.name === currentColonia; }) ? "" : "selected") + ">Otro sector personalizado...</option>" +
-      "            </select></div>" +
-      '            <div><label class="field-label">Nombre exacto sector *</label><input id="sol-colonia" type="text" required class="input-glass" value="' + utils.escapeHtml(currentColonia) + '" /></div>' +
+      // Origen: Estructura vs Consejo
+      '          <div class="sub-card">' +
+      '            <div class="field-label">Tipo de Solicitud / Entrega *</div>' +
+      '            <div class="grid-2">' +
+      '              <button type="button" id="orig-est" class="btn ' + (originType === "estructura" ? "btn-primary" : "btn-soft") + '">Estructura</button>' +
+      '              <button type="button" id="orig-con" class="btn ' + (originType === "consejo" ? "btn-primary" : "btn-soft") + '">Consejo</button>' +
+      "            </div>" +
+      "          </div>" +
+      // Quién gestionó la solicitud
+      '          <div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
+      '            <div class="field-label">¿Quién gestionó la solicitud? *</div>' +
+      '            <div class="grid-2">' +
+      '              <button type="button" id="gest-est-btn" class="btn ' + (gestorTipo === "estructura" ? "btn-primary" : "btn-soft") + '">Miembro de Estructura</button>' +
+      '              <button type="button" id="gest-ext-btn" class="btn ' + (gestorTipo === "externo" ? "btn-primary" : "btn-soft") + '">Persona Externa</button>' +
+      "            </div>" +
+      '            <div id="gest-est-wrap" class="' + (gestorTipo === "estructura" ? "" : "hidden") + '">' +
+      '              <label class="field-label">Integrante de Estructura</label>' +
+      '              <select id="gest-est-sel" class="input-glass">' +
+      estructura.map(function (m) {
+        return '<option value="' + m.id + '" ' + (m.id === gestorEstId ? "selected" : "") + ">" + utils.escapeHtml(m.full_name + " — " + m.cargo) + "</option>";
+      }).join("") +
+      '                <option value="__manual__">Escribir nombre manualmente...</option>' +
+      "              </select>" +
+      '              <input id="gest-est-manual" type="text" class="input-glass ' + (estructura.length && gestorEstId !== "__manual__" ? "hidden" : "") + '" style="margin-top:8px;" placeholder="Nombre completo del gestor de estructura" value="' + utils.escapeHtml(existing && existing.gestor_nombre ? existing.gestor_nombre : "") + '" />' +
+      "            </div>" +
+      '            <div id="gest-ext-wrap" class="' + (gestorTipo === "externo" ? "" : "hidden") + '" style="display:flex;flex-direction:column;gap:8px;">' +
+      '              <input id="gest-ext-name" type="text" class="input-glass" placeholder="Nombre completo de la persona externa *" value="' + utils.escapeHtml(gestorTipo === "externo" && existing ? existing.gestor_nombre : "") + '" />' +
+      '              <input id="gest-ext-phone" type="text" class="input-glass" placeholder="Número de contacto *" value="' + utils.escapeHtml(pii.gestor_contacto || pii.beneficiary_phone || "") + '" />' +
+      "            </div>" +
+      "          </div>" +
+      '          <div><label class="field-label">' + (effectiveTipo === "comunidad" ? "Nombre de la Comunidad / Proyecto *" : "Referencia Familiar / Alias *") + '</label><input id="sol-title" type="text" required class="input-glass" value="' + utils.escapeHtml(existing ? existing.title : "") + '" placeholder="' + (effectiveTipo === "comunidad" ? "Ej. ADESCO Cantón Cerro Verde" : "Ej. Familia Hernández Mejía") + '" /></div>' +
+      // Buscador completo de colonias/barrios/cantones + escritura manual
+      '          <div class="combo-wrap">' +
+      '            <label class="field-label">Colonia, Barrio, Cantón o Caserío (Buscador o manual) *</label>' +
+      '            <input id="sol-colonia" type="text" required autocomplete="off" class="input-glass" placeholder="Busca barrio, colonia o cantón (o escribe uno nuevo)..." value="' + utils.escapeHtml(currentColonia) + '" />' +
+      '            <div id="sol-colonia-list" class="combo-list hidden"></div>' +
       "          </div>" +
       (effectiveTipo === "comunidad"
         ? '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
           '  <div class="field-label">Materiales y Alcance Comunitario</div>' +
           '  <div class="grid-3">' +
-          '    <div><label class="field-label">Cemento (bolsas)</label><input id="sol-cem" type="number" min="0" class="input-glass" value="' + (existing ? existing.mat_cemento : 0) + '" /></div>' +
-          '    <div><label class="field-label">Láminas</label><input id="sol-lam" type="number" min="0" class="input-glass" value="' + (existing ? existing.mat_laminas : 0) + '" /></div>' +
-          '    <div><label class="field-label">Luminarias</label><input id="sol-lum" type="number" min="0" class="input-glass" value="' + (existing ? existing.mat_luminarias : 0) + '" /></div>' +
+          '    <div><label class="field-label">Cemento (bolsas)</label><input id="sol-cem" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_cemento : 0) + '" /></div>' +
+          '    <div><label class="field-label">Láminas</label><input id="sol-lam" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_laminas : 0) + '" /></div>' +
+          '    <div><label class="field-label">Lámparas</label><input id="sol-lum" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_luminarias : 0) + '" /></div>' +
           "  </div>" +
           '  <input id="sol-otros" type="text" class="input-glass" placeholder="Otros materiales (tubería, pintura, víveres...)" value="' + utils.escapeHtml(existing && existing.mat_otros ? existing.mat_otros : "") + '" />' +
           '  <div class="grid-2">' +
-          '    <div><label class="field-label">Hogares beneficiados</label><input id="sol-hogares" type="number" min="1" class="input-glass" value="' + (existing ? existing.households_count : 10) + '" /></div>' +
-          '    <div><label class="field-label">Personas / hogar</label><input id="sol-pers-hogar" type="number" min="1" max="12" class="input-glass" value="' + (existing ? existing.members_per_household : 4) + '" /></div>' +
+          '    <div><label class="field-label">Hogares beneficiados</label><input id="sol-hogares" type="text" inputmode="numeric" placeholder="10" class="input-glass" value="' + (existing ? existing.households_count : "") + '" /></div>' +
+          '    <div><label class="field-label">Personas / hogar</label><input id="sol-pers-hogar" type="text" inputmode="numeric" placeholder="4" class="input-glass" value="' + (existing ? existing.members_per_household : "4") + '" /></div>' +
           "  </div>" +
-          '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>👥 Personas beneficiadas (automático):</span><strong id="sol-auto-benef" style="font-size:16px;">' + (existing ? existing.benefited_people_count : 40) + "</strong></div>" +
+          '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>👥 Personas beneficiadas (automático):</span><strong id="sol-auto-benef" style="font-size:16px;">' + (existing ? existing.benefited_people_count : 0) + "</strong></div>" +
           '  <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid rgba(148,163,184,0.2);">' +
-          '    <span style="font-size:12px;font-weight:700;">🗳️ ¿Es Centro de Votación?</span>' +
+          '    <span style="font-size:12px;font-weight:700;">🗳️ ¿Beneficia a algún Centro de Votación?</span>' +
           '    <div style="display:flex;gap:6px;">' +
           '      <button type="button" id="vc-si" class="btn ' + (isVoting ? "btn-primary" : "btn-soft") + '" style="padding:6px 12px;">Sí</button>' +
           '      <button type="button" id="vc-no" class="btn ' + (!isVoting ? "btn-primary" : "btn-soft") + '" style="padding:6px 12px;">No</button>' +
           "    </div>" +
           "  </div>" +
-          '  <input id="sol-vc-name" type="text" class="input-glass ' + (isVoting ? "" : "hidden") + '" placeholder="Especificar nombre del Centro de Votación *" value="' + utils.escapeHtml(existing && existing.voting_center_name ? existing.voting_center_name : "") + '" />' +
+          '  <input id="sol-vc-name" type="text" class="input-glass ' + (isVoting ? "" : "hidden") + '" placeholder="Especificar Centro de Votación beneficiado *" value="' + utils.escapeHtml(existing && existing.voting_center_name ? existing.voting_center_name : "") + '" />' +
           "</div>"
         : '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
           '  <div class="field-label">Conteo Familiar y Proyección de Votos</div>' +
           '  <div class="grid-2">' +
-          '    <div><label class="field-label">Total miembros hogar</label><input id="sol-fam-total" type="number" min="1" class="input-glass" value="' + (existing ? existing.family_members_total : 4) + '" /></div>' +
-          '    <div><label class="field-label">Mayores de edad (Votos)</label><input id="sol-fam-votos" type="number" min="0" class="input-glass" value="' + (existing ? existing.adult_voters_count : 2) + '" /></div>' +
+          '    <div><label class="field-label">Total miembros hogar</label><input id="sol-fam-total" type="text" inputmode="numeric" placeholder="4" class="input-glass" value="' + (existing ? existing.family_members_total : "") + '" /></div>' +
+          '    <div><label class="field-label">Mayores de edad (Votos)</label><input id="sol-fam-votos" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.adult_voters_count) : "") + '" /></div>' +
           "  </div>" +
-          '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>🗳️ Conteo de votos mayores de edad:</span><strong id="sol-auto-votos" style="font-size:16px;">' + (existing ? existing.adult_voters_count : 2) + " votos</strong></div>" +
+          '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>🗳️ Conteo de votos mayores de edad:</span><strong id="sol-auto-votos" style="font-size:16px;">' + (existing ? existing.adult_voters_count : 0) + " votos</strong></div>" +
           '  <div class="grid-3">' +
-          '    <div><label class="field-label">Cemento</label><input id="sol-cem" type="number" min="0" class="input-glass" value="' + (existing ? existing.mat_cemento : 0) + '" /></div>' +
-          '    <div><label class="field-label">Láminas</label><input id="sol-lam" type="number" min="0" class="input-glass" value="' + (existing ? existing.mat_laminas : 0) + '" /></div>' +
-          '    <div><label class="field-label">Luminarias</label><input id="sol-lum" type="number" min="0" class="input-glass" value="' + (existing ? existing.mat_luminarias : 0) + '" /></div>' +
+          '    <div><label class="field-label">Cemento</label><input id="sol-cem" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_cemento : 0) + '" /></div>' +
+          '    <div><label class="field-label">Láminas</label><input id="sol-lam" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_laminas : 0) + '" /></div>' +
+          '    <div><label class="field-label">Lámparas</label><input id="sol-lum" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_luminarias : 0) + '" /></div>' +
           "  </div>" +
           '  <input id="sol-otros" type="text" class="input-glass" placeholder="Detalle adicional de ayuda familiar..." value="' + utils.escapeHtml(existing && existing.mat_otros ? existing.mat_otros : "") + '" />' +
           "</div>") +
@@ -898,14 +1334,13 @@ window.SistemaNI.ui = (function () {
       "            </div>" +
       "          </div>" +
       '          <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">' +
-      '            <div class="field-label">🔒 Datos Sensibles (Cifrado AES-256 en BD)</div>' +
+      '            <div class="field-label">Datos de Gestión y Referencia de Campo</div>' +
       '            <div class="grid-2">' +
-      '              <input id="pii-name" type="text" class="input-glass" placeholder="Nombre completo contacto" value="' + utils.escapeHtml(pii.beneficiary_full_name || "") + '" />' +
-      '              <input id="pii-dui" type="text" class="input-glass" placeholder="DUI beneficiario" value="' + utils.escapeHtml(pii.beneficiary_dui || "") + '" />' +
-      '              <input id="pii-phone" type="text" class="input-glass" placeholder="Teléfono" value="' + utils.escapeHtml(pii.beneficiary_phone || "") + '" />' +
-      '              <input id="pii-addr" type="text" class="input-glass" placeholder="Dirección / referencia" value="' + utils.escapeHtml(pii.exact_address || "") + '" />' +
+      '              <input id="pii-name" type="text" class="input-glass" placeholder="Beneficiario / referente en sitio" value="' + utils.escapeHtml(pii.beneficiary_full_name || "") + '" />' +
+      '              <input id="pii-phone" type="text" class="input-glass" placeholder="Teléfono de referencia" value="' + utils.escapeHtml(pii.beneficiary_phone || "") + '" />' +
       "            </div>" +
-      '            <textarea id="pii-notes" rows="2" class="input-glass" placeholder="Observaciones privadas de campo...">' + utils.escapeHtml(pii.notes || "") + "</textarea>" +
+      '            <input id="pii-addr" type="text" class="input-glass" placeholder="Dirección exacta / punto de referencia" value="' + utils.escapeHtml(pii.exact_address || "") + '" />' +
+      '            <textarea id="pii-notes" rows="2" class="input-glass" placeholder="Observaciones del acta / seguimiento...">' + utils.escapeHtml(pii.notes || "") + "</textarea>" +
       "          </div>" +
       "        </div>" +
       '        <div style="display:flex;flex-direction:column;gap:12px;">' +
@@ -939,7 +1374,7 @@ window.SistemaNI.ui = (function () {
         ? '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
           '  <div class="field-label">📷 Anexos Antes / Después (WebP Optimizado)</div>' +
           '  <div class="grid-2">' +
-          '    <label class="btn btn-soft" style="border:1px dashed #0284c7;">Subir Foto Antes<input id="up-antes" type="file" accept="image/*" class="hidden" /></label>' +
+          '    <label class="btn btn-soft" style="border:1px dashed #06b6d4;">Subir Foto Antes<input id="up-antes" type="file" accept="image/*" class="hidden" /></label>' +
           '    <label class="btn btn-soft" style="border:1px dashed #10b981;">Subir Foto Después<input id="up-despues" type="file" accept="image/*" class="hidden" /></label>' +
           "  </div>" +
           '  <div id="sol-comp-info" class="hidden alert alert-success" style="padding:8px 10px;"></div>' +
@@ -972,18 +1407,117 @@ window.SistemaNI.ui = (function () {
     document.getElementById("sol-close-x").addEventListener("click", closeModal);
     document.getElementById("sol-cancel-btn").addEventListener("click", closeModal);
 
+    // Clean numeric inputs (no leading zeros)
+    ["sol-cem", "sol-lam", "sol-lum", "sol-hogares", "sol-pers-hogar", "sol-fam-total", "sol-fam-votos"].forEach(function (id) {
+      utils.bindCleanNumeric(document.getElementById(id));
+    });
+
+    // Origin Estructura vs Consejo
+    document.getElementById("orig-est").addEventListener("click", function () {
+      originType = "estructura";
+      document.getElementById("orig-est").className = "btn btn-primary";
+      document.getElementById("orig-con").className = "btn btn-soft";
+    });
+    document.getElementById("orig-con").addEventListener("click", function () {
+      originType = "consejo";
+      document.getElementById("orig-est").className = "btn btn-soft";
+      document.getElementById("orig-con").className = "btn btn-primary";
+    });
+
+    // Gestor Estructura vs Persona Externa
+    document.getElementById("gest-est-btn").addEventListener("click", function () {
+      gestorTipo = "estructura";
+      document.getElementById("gest-est-btn").className = "btn btn-primary";
+      document.getElementById("gest-ext-btn").className = "btn btn-soft";
+      document.getElementById("gest-est-wrap").classList.remove("hidden");
+      document.getElementById("gest-ext-wrap").classList.add("hidden");
+    });
+    document.getElementById("gest-ext-btn").addEventListener("click", function () {
+      gestorTipo = "externo";
+      document.getElementById("gest-est-btn").className = "btn btn-soft";
+      document.getElementById("gest-ext-btn").className = "btn btn-primary";
+      document.getElementById("gest-est-wrap").classList.add("hidden");
+      document.getElementById("gest-ext-wrap").classList.remove("hidden");
+    });
+
+    var gestSel = document.getElementById("gest-est-sel");
+    gestSel.addEventListener("change", function () {
+      document.getElementById("gest-est-manual").classList.toggle("hidden", gestSel.value !== "__manual__");
+    });
+
+    // Searchable Colonia / Cantón combobox
+    var colInput = document.getElementById("sol-colonia");
+    var colList = document.getElementById("sol-colonia-list");
+
+    function renderColoniaMatches(queryText) {
+      var q = String(queryText || "").trim().toLowerCase();
+      var matches = colonias.filter(function (c) {
+        return !q || c.name.toLowerCase().indexOf(q) !== -1 || c.sector_type.toLowerCase().indexOf(q) !== -1;
+      });
+      if (!matches.length) {
+        colList.innerHTML =
+          '<div style="padding:8px 10px;font-size:11.5px;color:#64748b;font-weight:700;">No está en el catálogo — se guardará como: "' +
+          utils.escapeHtml(colInput.value) +
+          '"</div>';
+      } else {
+        colList.innerHTML = matches
+          .slice(0, 18)
+          .map(function (c) {
+            return (
+              '<button type="button" class="combo-item" data-pick-col="' + utils.escapeHtml(c.name) + '">' +
+              "<span>" + utils.escapeHtml(c.name) + "</span>" +
+              '<span style="font-size:10px;color:#94a3b8;text-transform:uppercase;">' + utils.escapeHtml(c.sector_type) + "</span>" +
+              "</button>"
+            );
+          })
+          .join("");
+        colList.querySelectorAll("[data-pick-col]").forEach(function (b) {
+          b.addEventListener("mousedown", function (e) {
+            e.preventDefault();
+            var pickedName = b.getAttribute("data-pick-col");
+            colInput.value = pickedName;
+            colList.classList.add("hidden");
+            var match = colonias.find(function (c) { return c.name === pickedName; });
+            if (match) {
+              currentLat = match.center_lat;
+              currentLng = match.center_lng;
+              document.getElementById("sol-coords").textContent = currentLat.toFixed(5) + ", " + currentLng.toFixed(5);
+              gis.updatePicker(currentLat, currentLng, currentRadius, otherSols);
+              if (effectiveTipo === "comunidad" && match.has_voting_center && !existing) {
+                isVoting = true;
+                document.getElementById("vc-si").className = "btn btn-primary";
+                document.getElementById("vc-no").className = "btn btn-soft";
+                var vcn = document.getElementById("sol-vc-name");
+                vcn.classList.remove("hidden");
+                vcn.value = match.voting_center_name || "";
+              }
+            }
+            refreshRisks();
+          });
+        });
+      }
+      colList.classList.remove("hidden");
+    }
+
+    colInput.addEventListener("focus", function () { renderColoniaMatches(colInput.value); });
+    colInput.addEventListener("input", function () { renderColoniaMatches(colInput.value); refreshRisks(); });
+    colInput.addEventListener("blur", function () {
+      setTimeout(function () { colList.classList.add("hidden"); }, 160);
+    });
+
     var otherSols = state.solicitudes.filter(function (s) { return !existing || s.id !== existing.id; });
     var riskTimer = null;
 
     function refreshRisks() {
       clearTimeout(riskTimer);
       riskTimer = setTimeout(function () {
+        if (!colInput.value.trim()) return;
         api
           .checkGisRisks({
             lat: currentLat,
             lng: currentLng,
             radius_meters: currentRadius,
-            colonia_canton: document.getElementById("sol-colonia").value,
+            colonia_canton: colInput.value.trim(),
             exclude_id: existing ? existing.id : null
           })
           .then(function (r) {
@@ -1024,34 +1558,12 @@ window.SistemaNI.ui = (function () {
       gis.updatePicker(currentLat, currentLng, currentRadius, otherSols);
       refreshRisks();
     });
-    refreshRisks();
+    if (colInput.value.trim()) refreshRisks();
 
     document.getElementById("sol-radius").addEventListener("input", function (e) {
       currentRadius = Number(e.target.value);
       document.getElementById("sol-rad-label").textContent = "Radio: " + currentRadius + " m";
       gis.updatePicker(currentLat, currentLng, currentRadius, otherSols);
-      refreshRisks();
-    });
-
-    document.getElementById("sol-colonia-sel").addEventListener("change", function (e) {
-      if (e.target.value === "__custom__") return;
-      currentColonia = e.target.value;
-      document.getElementById("sol-colonia").value = currentColonia;
-      var match = colonias.find(function (c) { return c.name === currentColonia; });
-      if (match) {
-        currentLat = match.center_lat;
-        currentLng = match.center_lng;
-        document.getElementById("sol-coords").textContent = currentLat.toFixed(5) + ", " + currentLng.toFixed(5);
-        gis.updatePicker(currentLat, currentLng, currentRadius, otherSols);
-        if (effectiveTipo === "comunidad" && match.has_voting_center && !existing) {
-          isVoting = true;
-          document.getElementById("vc-si").className = "btn btn-primary";
-          document.getElementById("vc-no").className = "btn btn-soft";
-          var vcn = document.getElementById("sol-vc-name");
-          vcn.classList.remove("hidden");
-          vcn.value = match.voting_center_name || "";
-        }
-      }
       refreshRisks();
     });
 
@@ -1084,7 +1596,6 @@ window.SistemaNI.ui = (function () {
       function syncVotes() {
         var total = Math.max(1, Number(ft.value) || 1);
         var votos = Math.min(total, Math.max(0, Number(fv.value) || 0));
-        fv.value = String(votos);
         document.getElementById("sol-auto-votos").textContent = votos + " votos";
       }
       ft.addEventListener("input", syncVotes);
@@ -1175,13 +1686,39 @@ window.SistemaNI.ui = (function () {
       var errBox = document.getElementById("sol-form-error");
       errBox.classList.add("hidden");
 
+      var gNombre = "";
+      var gEstId = "";
+      var gContacto = "";
+      if (gestorTipo === "estructura") {
+        if (gestSel.value && gestSel.value !== "__manual__") {
+          gEstId = gestSel.value;
+          var foundM = estructura.find(function (m) { return m.id === gEstId; });
+          gNombre = foundM ? foundM.full_name : "";
+        } else {
+          gNombre = document.getElementById("gest-est-manual").value.trim();
+        }
+        if (!gNombre) {
+          errBox.textContent = "Selecciona o escribe el nombre del integrante de Estructura que gestionó.";
+          errBox.classList.remove("hidden");
+          return;
+        }
+      } else {
+        gNombre = document.getElementById("gest-ext-name").value.trim();
+        gContacto = document.getElementById("gest-ext-phone").value.trim();
+        if (!gNombre || !gContacto) {
+          errBox.textContent = "Para persona externa debes ingresar nombre completo y número de contacto.";
+          errBox.classList.remove("hidden");
+          return;
+        }
+      }
+
       if (saraChoice === "unset") {
         errBox.textContent = "Debes completar el campo obligatorio de verificación de Sara Zelaya (Sí o No).";
         errBox.classList.remove("hidden");
         return;
       }
       if (effectiveTipo === "comunidad" && isVoting && !document.getElementById("sol-vc-name").value.trim()) {
-        errBox.textContent = "Especifica el nombre del Centro de Votación.";
+        errBox.textContent = "Especifica cuál Centro de Votación se beneficia.";
         errBox.classList.remove("hidden");
         return;
       }
@@ -1197,11 +1734,19 @@ window.SistemaNI.ui = (function () {
       saveBtn.disabled = true;
       saveBtn.textContent = "Guardando...";
 
+      var coloniaFinal = colInput.value.trim();
+      var vcFinal = effectiveTipo === "comunidad" && isVoting ? document.getElementById("sol-vc-name").value.trim() : "";
+
       var payload = {
         tipo: effectiveTipo,
+        origin_type: originType,
+        gestor_tipo: gestorTipo,
+        gestor_estructura_id: gEstId || null,
+        gestor_nombre: gNombre,
+        gestor_contacto: gContacto,
         status: statusVal,
         title: document.getElementById("sol-title").value.trim(),
-        colonia_canton: document.getElementById("sol-colonia").value.trim(),
+        colonia_canton: coloniaFinal,
         lat: currentLat,
         lng: currentLng,
         radius_meters: currentRadius,
@@ -1210,12 +1755,12 @@ window.SistemaNI.ui = (function () {
         mat_luminarias: Math.max(0, Number(document.getElementById("sol-lum").value) || 0),
         mat_otros: document.getElementById("sol-otros").value.trim(),
         is_voting_center: effectiveTipo === "comunidad" ? isVoting : false,
-        voting_center_name: effectiveTipo === "comunidad" && isVoting ? document.getElementById("sol-vc-name").value.trim() : "",
-        households_count: effectiveTipo === "comunidad" ? Math.max(1, Number(document.getElementById("sol-hogares").value) || 1) : 1,
+        voting_center_name: vcFinal,
+        households_count: effectiveTipo === "comunidad" ? Math.max(0, Number(document.getElementById("sol-hogares").value) || 0) : 1,
         members_per_household: effectiveTipo === "comunidad" ? Math.max(1, Number(document.getElementById("sol-pers-hogar").value) || 4) : 1,
         benefited_people_count:
           effectiveTipo === "comunidad"
-            ? Number(document.getElementById("sol-auto-benef").textContent)
+            ? Number(document.getElementById("sol-auto-benef").textContent) || 0
             : Math.max(1, Number(document.getElementById("sol-fam-total").value) || 1),
         family_members_total: effectiveTipo === "familia" ? Math.max(1, Number(document.getElementById("sol-fam-total").value) || 1) : 1,
         adult_voters_count: effectiveTipo === "familia" ? Math.max(0, Number(document.getElementById("sol-fam-votos").value) || 0) : 0,
@@ -1223,15 +1768,17 @@ window.SistemaNI.ui = (function () {
         sara_zelaya_present: saraChoice === "si",
         scheduled_delivery_at: schedVal ? new Date(schedVal).toISOString() : null,
         assigned_responsible: respVal || null,
-        beneficiary_full_name: document.getElementById("pii-name").value.trim(),
-        beneficiary_dui: document.getElementById("pii-dui").value.trim(),
-        beneficiary_phone: document.getElementById("pii-phone").value.trim(),
+        beneficiary_full_name: document.getElementById("pii-name").value.trim() || gNombre,
+        beneficiary_phone: document.getElementById("pii-phone").value.trim() || gContacto,
         exact_address: document.getElementById("pii-addr").value.trim(),
         notes: document.getElementById("pii-notes").value.trim()
       };
 
       var req = existing ? api.updateSolicitud(existing.id, payload) : api.createSolicitud(payload);
       req
+        .then(function () {
+          return api.ensureColoniaExists(coloniaFinal, currentLat, currentLng, isVoting, vcFinal);
+        })
         .then(function () {
           closeModal();
           onSaved();
@@ -1296,9 +1843,12 @@ window.SistemaNI.ui = (function () {
 
   return {
     renderNavbar: renderNavbar,
+    openLoginModal: openLoginModal,
     renderKanban: renderKanban,
     renderGisView: renderGisView,
     renderCalendarView: renderCalendarView,
+    renderEstructuraView: renderEstructuraView,
+    renderInventarioView: renderInventarioView,
     renderReportsView: renderReportsView,
     renderSuperadminView: renderSuperadminView,
     openSolicitudModal: openSolicitudModal,

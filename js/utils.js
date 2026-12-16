@@ -24,6 +24,23 @@ window.SistemaNI.utils = (function () {
       .replace(/'/g, "&#39;");
   }
 
+  // Limpia ceros iniciales al escribir números (ej. "02" -> "2")
+  function bindCleanNumeric(inputEl) {
+    if (!inputEl) return;
+    inputEl.addEventListener("input", function () {
+      var digits = inputEl.value.replace(/\D/g, "");
+      if (digits.length > 1) {
+        digits = digits.replace(/^0+/, "") || "0";
+      }
+      inputEl.value = digits;
+    });
+    inputEl.addEventListener("focus", function () {
+      if (inputEl.value === "0") {
+        inputEl.value = "";
+      }
+    });
+  }
+
   function getSemaphoreMeta(receivedAt, deliveredAt, nowMs) {
     var start = new Date(receivedAt).getTime();
     var end = deliveredAt ? new Date(deliveredAt).getTime() : (nowMs || Date.now());
@@ -54,7 +71,7 @@ window.SistemaNI.utils = (function () {
     var parts = [];
     if (s.mat_cemento > 0) parts.push(s.mat_cemento + " cemento");
     if (s.mat_laminas > 0) parts.push(s.mat_laminas + " láminas");
-    if (s.mat_luminarias > 0) parts.push(s.mat_luminarias + " luminarias");
+    if (s.mat_luminarias > 0) parts.push(s.mat_luminarias + " lámparas");
     if (s.mat_otros && s.mat_otros.trim()) parts.push(s.mat_otros.trim());
     return parts.length ? parts.join(" · ") : "Sin materiales especificados";
   }
@@ -169,6 +186,7 @@ window.SistemaNI.utils = (function () {
     formatDuiInput: formatDuiInput,
     duiToEmail: duiToEmail,
     escapeHtml: escapeHtml,
+    bindCleanNumeric: bindCleanNumeric,
     getSemaphoreMeta: getSemaphoreMeta,
     formatLiveTimer: formatLiveTimer,
     formatMaterials: formatMaterials,

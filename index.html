@@ -22,64 +22,12 @@
     <script defer src="js/app.js"></script>
   </head>
   <body>
-    <!-- Pantalla de carga inicial -->
     <div id="loading-screen" class="login-shell">
       <div class="glass panel" style="padding:26px 34px;font-weight:700;color:#475569;">
-        Verificando sesión segura...
+        Cargando Sistema NI · Santiago de María...
       </div>
     </div>
 
-    <!-- Pantalla de Login con DUI -->
-    <div id="login-screen" class="login-shell hidden">
-      <div class="glass-strong login-card">
-        <div style="display:flex;flex-direction:column;align-items:center;text-align:center;margin-bottom:24px;">
-          <div class="brand-icon" style="margin-bottom:14px;">NI</div>
-          <span class="badge badge-sky" style="margin-bottom:8px;">Santiago de María · Usulután Norte</span>
-          <h1 style="font-size:24px;font-weight:800;letter-spacing:-0.02em;">Sistema NI</h1>
-          <p style="font-size:13px;color:#64748b;margin-top:4px;">
-            Plataforma Estratégica GIS de Gestión Social
-          </p>
-        </div>
-
-        <form id="login-form" style="display:flex;flex-direction:column;gap:14px;">
-          <div>
-            <label class="field-label" for="login-dui">Número de DUI</label>
-            <input
-              id="login-dui"
-              type="text"
-              inputmode="numeric"
-              autocomplete="username"
-              placeholder="00000000-0"
-              required
-              class="input-glass"
-            />
-          </div>
-          <div>
-            <label class="field-label" for="login-password">Contraseña</label>
-            <input
-              id="login-password"
-              type="password"
-              autocomplete="current-password"
-              placeholder="••••••••"
-              required
-              class="input-glass"
-            />
-          </div>
-
-          <div id="login-error" class="alert alert-danger hidden"></div>
-
-          <button id="login-submit" type="submit" class="btn btn-primary" style="width:100%;padding:13px;">
-            Ingresar al Sistema
-          </button>
-        </form>
-
-        <p style="margin-top:18px;text-align:center;font-size:11px;color:#94a3b8;font-weight:600;">
-          Acceso cifrado y auditado · Control RLS por rol activo
-        </p>
-      </div>
-    </div>
-
-    <!-- Shell autenticado -->
     <div id="app-shell" class="hidden">
       <header class="navbar-wrap no-print">
         <nav class="glass-strong navbar">
@@ -97,11 +45,14 @@
           <div id="nav-tabs" class="nav-tabs"></div>
 
           <div class="nav-user">
-            <div class="user-chip">
+            <div id="nav-user-chip" class="user-chip hidden">
               <div id="nav-user-name" class="user-chip-name"></div>
               <div id="nav-user-meta" class="user-chip-meta"></div>
             </div>
-            <button id="logout-btn" type="button" class="btn btn-danger-soft" style="padding:8px 14px;">
+            <button id="open-login-btn" type="button" class="btn btn-cyan">
+              Acceso Admin
+            </button>
+            <button id="logout-btn" type="button" class="btn btn-danger-soft hidden" style="padding:8px 14px;">
               Salir
             </button>
           </div>
@@ -111,7 +62,6 @@
       <main id="main-content" class="app-container"></main>
     </div>
 
-    <!-- Contenedor global de modales -->
     <div id="modal-root"></div>
   </body>
 </html>

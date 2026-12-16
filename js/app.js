@@ -11,8 +11,12 @@ window.SistemaNI = window.SistemaNI || {};
     solicitudes: [],
     colonias: [],
     calendarEvents: [],
+    estructura: [],
     allAnexos: [],
+    inventoryItems: [],
+    inventoryMovements: [],
     search: "",
+    originFilter: "all",
     semFilter: "all",
     onlySara: false,
     gisTipo: "all",
@@ -29,36 +33,40 @@ window.SistemaNI = window.SistemaNI || {};
     geminiText: null,
     geminiBusy: false,
     superMsg: null,
-    superErr: null
+    superErr: null,
+    invMsg: null,
+    invErr: null
   };
 
   var loadingEl = document.getElementById("loading-screen");
-  var loginEl = document.getElementById("login-screen");
   var shellEl = document.getElementById("app-shell");
   var mainEl = document.getElementById("main-content");
 
-  function showView(screen) {
-    loadingEl.classList.toggle("hidden", screen !== "loading");
-    loginEl.classList.toggle("hidden", screen !== "login");
-    shellEl.classList.toggle("hidden", screen !== "app");
+  function showApp() {
+    loadingEl.classList.add("hidden");
+    shellEl.classList.remove("hidden");
   }
 
   function syncTabFromHash() {
     var h = (window.location.hash || "").replace(/^#\/?/, "");
-    var allowed = ["comunidades", "familias", "gis", "calendario", "reportes", "superadmin"];
-    if (allowed.indexOf(h) !== -1) {
-      if (h === "superadmin" && (!state.profile || state.profile.role !== "superadmin")) {
-        state.activeTab = "comunidades";
-        window.location.hash = "#comunidades";
-      } else {
-        state.activeTab = h;
-      }
+    var publicTabs = ["comunidades", "familias", "gis", "calendario", "estructura"];
+    var staffTabs = ["inventario", "reportes"];
+    if (publicTabs.indexOf(h) !== -1) {
+      state.activeTab = h;
+    } else if (staffTabs.indexOf(h) !== -1 && state.profile) {
+      state.activeTab = h;
+    } else if (h === "superadmin" && state.profile && state.profile.role === "superadmin") {
+      state.activeTab = "superadmin";
     } else {
       state.activeTab = "comunidades";
     }
   }
 
   function navigateTo(tab) {
+    if ((tab === "inventario" || tab === "reportes") && !state.profile) {
+      ui.openLoginModal(onLoginSuccess);
+      return;
+    }
     if (tab === "superadmin" && (!state.profile || state.profile.role !== "superadmin")) {
       tab = "comunidades";
     }
@@ -68,20 +76,41 @@ window.SistemaNI = window.SistemaNI || {};
   }
 
   function refreshAllData() {
+    if (!state.profile) {
+      return Promise.all([
+        api.fetchPublicSolicitudes(),
+        api.fetchColonias(),
+        api.fetchPublicCalendarEvents(),
+        api.fetchEstructura()
+      ]).then(function (res) {
+        state.solicitudes = res[0];
+        state.colonias = res[1];
+        state.calendarEvents = res[2];
+        state.estructura = res[3];
+        renderCurrentTab();
+      });
+    }
+
     return Promise.all([
       api.fetchSolicitudes(),
       api.fetchColonias(),
       api.fetchCalendarEvents(),
-      api.fetchAnexos()
+      api.fetchEstructura(),
+      api.fetchAnexos(),
+      api.fetchInventoryItems(),
+      api.fetchInventoryMovements()
     ]).then(function (res) {
       state.solicitudes = res[0];
       state.colonias = res[1];
       state.calendarEvents = res[2];
-      state.allAnexos = res[3];
+      state.estructura = res[3];
+      state.allAnexos = res[4];
+      state.inventoryItems = res[5];
+      state.inventoryMovements = res[6];
       if (!state.reportSolId && state.solicitudes.length) {
         state.reportSolId = state.solicitudes[0].id;
       }
-      if (state.profile && state.profile.role === "superadmin" && state.activeTab === "superadmin") {
+      if (state.profile.role === "superadmin" && state.activeTab === "superadmin") {
         return loadSuperadminData().then(renderCurrentTab);
       }
       renderCurrentTab();
@@ -107,14 +136,23 @@ window.SistemaNI = window.SistemaNI || {};
       });
   }
 
+  function onLoginSuccess(prof) {
+    state.profile = prof;
+    syncTabFromHash();
+    refreshAllData();
+  }
+
   var handlers = {
     setSearch: function (val) { state.search = val; renderCurrentTab(); },
+    setOriginFilter: function (val) { state.originFilter = val; renderCurrentTab(); },
     setSemFilter: function (val) { state.semFilter = val; renderCurrentTab(); },
     toggleSara: function () { state.onlySara = !state.onlySara; renderCurrentTab(); },
     openSolicitudModal: function (tipo, item) {
+      if (!state.profile) return;
       ui.openSolicitudModal(state, tipo, item, refreshAllData);
     },
     openMoveToProcess: function (item) {
+      if (!state.profile) return;
       ui.openMoveToProcessModal(item, state.profile.full_name, function (data) {
         return api
           .updateSolicitud(item.id, {
@@ -128,7 +166,7 @@ window.SistemaNI = window.SistemaNI || {};
       });
     },
     moveStatus: function (item, nextStatus) {
-      if (item.status === nextStatus) return;
+      if (!state.profile || item.status === nextStatus) return;
       if (nextStatus === "en_proceso" && (!item.scheduled_delivery_at || !item.assigned_responsible)) {
         handlers.openMoveToProcess(item);
         return;
@@ -235,8 +273,9 @@ window.SistemaNI = window.SistemaNI || {};
   };
 
   function renderCurrentTab() {
-    if (!state.profile) return;
-    ui.renderNavbar(state, navigateTo);
+    ui.renderNavbar(state, navigateTo, function () {
+      ui.openLoginModal(onLoginSuccess);
+    });
 
     if (state.activeTab === "comunidades") {
       ui.renderKanban(mainEl, state, "comunidad", handlers);
@@ -246,10 +285,14 @@ window.SistemaNI = window.SistemaNI || {};
       ui.renderGisView(mainEl, state, handlers);
     } else if (state.activeTab === "calendario") {
       ui.renderCalendarView(mainEl, state, handlers);
+    } else if (state.activeTab === "estructura") {
+      ui.renderEstructuraView(mainEl, state, handlers);
+    } else if (state.activeTab === "inventario") {
+      ui.renderInventarioView(mainEl, state, handlers);
     } else if (state.activeTab === "reportes") {
       ui.renderReportsView(mainEl, state, handlers);
     } else if (state.activeTab === "superadmin") {
-      if (!state.adminUsers.length && state.profile.role === "superadmin") {
+      if (!state.adminUsers.length && state.profile && state.profile.role === "superadmin") {
         loadSuperadminData().then(function () {
           ui.renderSuperadminView(mainEl, state, handlers);
         });
@@ -259,9 +302,9 @@ window.SistemaNI = window.SistemaNI || {};
     }
   }
 
-  // Live 1-second timer update for Kanban cards without re-rendering DOM
+  // Live 1-second timer update for Kanban cards
   setInterval(function () {
-    if (!state.profile || (state.activeTab !== "comunidades" && state.activeTab !== "familias")) return;
+    if (state.activeTab !== "comunidades" && state.activeTab !== "familias") return;
     var nowMs = Date.now();
     state.solicitudes.forEach(function (s) {
       var el = document.querySelector('[data-timer-id="' + s.id + '"]');
@@ -269,9 +312,9 @@ window.SistemaNI = window.SistemaNI || {};
     });
   }, 1000);
 
-  // Check active 5-hour delivery alarms in browser notifications
+  // Check active 5-hour alarms in browser notifications (público + admin)
   setInterval(function () {
-    if (!state.profile || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     var now = Date.now();
     state.calendarEvents.forEach(function (ev) {
       if (ev.sync_status === "cancelado") return;
@@ -286,67 +329,36 @@ window.SistemaNI = window.SistemaNI || {};
     });
   }, 60000);
 
-  // Login form
-  var duiField = document.getElementById("login-dui");
-  duiField.addEventListener("input", function () {
-    duiField.value = utils.formatDuiInput(duiField.value);
-  });
-
-  document.getElementById("login-form").addEventListener("submit", function (e) {
-    e.preventDefault();
-    var errEl = document.getElementById("login-error");
-    var btn = document.getElementById("login-submit");
-    errEl.classList.add("hidden");
-    btn.disabled = true;
-    btn.textContent = "Verificando acceso...";
-
-    api
-      .signInWithDui(duiField.value, document.getElementById("login-password").value)
-      .then(function (prof) {
-        state.profile = prof;
-        syncTabFromHash();
-        showView("app");
-        return refreshAllData();
-      })
-      .catch(function (err) {
-        errEl.textContent = err.message || "Error al iniciar sesión";
-        errEl.classList.remove("hidden");
-      })
-      .finally(function () {
-        btn.disabled = false;
-        btn.textContent = "Ingresar al Sistema";
-      });
-  });
-
   document.getElementById("logout-btn").addEventListener("click", function () {
     api.signOut().then(function () {
       state.profile = null;
-      showView("login");
+      syncTabFromHash();
+      refreshAllData();
     });
   });
 
   window.addEventListener("hashchange", function () {
-    if (!state.profile) return;
     syncTabFromHash();
     renderCurrentTab();
   });
 
-  // Boot sequence
+  // Boot: carga vista pública inmediatamente, y restaura sesión si ya estaba autenticado
   api
     .getSession()
     .then(function (session) {
-      if (!session) {
-        showView("login");
-        return;
-      }
-      return api.recordMyLogin().then(function (prof) {
-        state.profile = prof;
-        syncTabFromHash();
-        showView("app");
-        return refreshAllData();
-      });
+      if (!session) return null;
+      return api.recordMyLogin().catch(function () { return null; });
+    })
+    .then(function (prof) {
+      state.profile = prof;
+      syncTabFromHash();
+      showApp();
+      return refreshAllData();
     })
     .catch(function () {
-      showView("login");
+      state.profile = null;
+      syncTabFromHash();
+      showApp();
+      return refreshAllData();
     });
 })();

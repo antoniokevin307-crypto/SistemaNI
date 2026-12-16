@@ -24,7 +24,7 @@ window.SistemaNI.gis = (function () {
     });
   }
 
-  function renderOverview(containerId, solicitudes, onSelectSolicitud) {
+  function renderOverview(containerId, solicitudes, canEdit, onSelectSolicitud) {
     var el = document.getElementById(containerId);
     if (!el) return;
 
@@ -61,10 +61,11 @@ window.SistemaNI.gis = (function () {
       }).addTo(overviewGroup);
 
       var wrap = document.createElement("div");
-      wrap.style.minWidth = "210px";
+      wrap.style.minWidth = "215px";
       wrap.innerHTML =
         '<div style="font-size:12px;line-height:1.45">' +
         '<div style="font-weight:800;color:#0f172a;margin-bottom:2px">' + utils.escapeHtml(s.code + " · " + s.title) + "</div>" +
+        '<div style="color:#0891b2;font-weight:700;font-size:11px;margin-bottom:3px">' + (s.origin_type === "consejo" ? "Consejo" : "Estructura") + " · " + utils.escapeHtml(s.tipo.toUpperCase()) + "</div>" +
         '<div style="color:#475569;margin-bottom:4px">' + utils.escapeHtml(s.colonia_canton) + " · Radio " + s.radius_meters + "m</div>" +
         '<div style="color:#334155;margin-bottom:4px">' + utils.escapeHtml(utils.formatMaterials(s)) + "</div>" +
         (s.sara_zelaya_present
@@ -73,7 +74,7 @@ window.SistemaNI.gis = (function () {
         '<div style="font-weight:700;color:' + sem.dotColor + '">' + utils.escapeHtml(sem.label) + " (" + utils.escapeHtml(s.status.replace("_", " ")) + ")</div>" +
         "</div>";
 
-      if (onSelectSolicitud) {
+      if (canEdit && onSelectSolicitud) {
         var btn = document.createElement("button");
         btn.type = "button";
         btn.textContent = "Abrir ficha completa";
@@ -141,14 +142,14 @@ window.SistemaNI.gis = (function () {
 
     L.circle([lat, lng], {
       radius: radiusMeters,
-      color: "#0284c7",
-      fillColor: "#0ea5e9",
+      color: "#06b6d4",
+      fillColor: "#06b6d4",
       fillOpacity: 0.22,
       weight: 2.5
     }).addTo(pickerGroup);
 
     L.marker([lat, lng], {
-      icon: makePinIcon("#0284c7", false)
+      icon: makePinIcon("#06b6d4", false)
     }).addTo(pickerGroup);
 
     pickerMap.panTo([lat, lng], { animate: true });
