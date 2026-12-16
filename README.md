@@ -1,11 +1,13 @@
 # Sistema NI — Gestión Social Estratégica & GIS (Santiago de María, Usulután Norte)
 
-Sistema web modular, seguro y responsivo con estética **Liquid Glass (iOS)** conectado a **Supabase (PostgreSQL + PostGIS + pgcrypto + RLS + Storage)** y preparado para despliegue nativo en **GitHub Pages**.
+Sistema web en **HTML5, CSS3 (Liquid Glass) y JavaScript puro (Vanilla JS)** — sin Node.js, sin Vite, sin compilación previa — conectado directamente a **Supabase (PostgreSQL + PostGIS + pgcrypto + RLS + Storage)** y listo para abrirse localmente (`index.html`) o desplegarse directo en **GitHub Pages**.
 
-## Características Principales
-- **Autenticación por DUI + Contraseña** y gestión ilimitada de administradores desde el panel **Superadmin** con auditoría inmutable (`audit_logs`).
-- **Blindaje de Seguridad**: RLS estricto en todas las tablas y Storage, funciones `SECURITY DEFINER` aisladas en esquema `private`, cifrado AES-256 (`pgcrypto`) para datos sensibles de beneficiarios y revocación inmediata de sesiones al desactivar cuentas.
-- **Vistas independientes**: **Comunidades** y **Familias** con tablero **Kanban** (`Recibida` → `En Proceso` → `Entregada`), temporizador en tiempo real y **semáforo de 30 días** (Verde 0–10d, Amarillo 11–20d, Rojo 21–30+d).
-- **Inteligencia Geoespacial (GIS)**: Mapa interactivo centrado en Santiago de María (`13.4833, -88.4667`) con radios de alcance medibles, **detección de solapamiento espacial** (`ST_DWithin`), **alerta de concentración** (umbral mensual configurable de 5 entregas/mes) y **motor de recomendación estratégica** (PostGIS + integración opcional con Gemini 3.5 Flash Lite).
-- **Calendario Móvil y Sara Zelaya**: Verificación obligatoria de asistencia **Sara Zelaya** (punto verde + etiqueta), generación automática de eventos al programar entregas, descarga `.ics` (iOS/Android) y Google Calendar con **alarma crítica 5 horas antes** (`VALARM -PT5H`).
-- **Reportes y Anexos**: Compresión automática de fotografías Antes/Después a WebP en cliente y exportación de reportes semanales / por solicitud (CSV e impresión PDF).
+## Estructura del Proyecto
+- `index.html`: Aplicación principal (abre directo en el navegador o en GitHub Pages).
+- `css/styles.css`: Diseño minimalista Liquid Glass (iOS), semáforo 30 días, responsivo móvil/tablet/desktop e impresión PDF.
+- `js/config.js`: Configuración de conexión a Supabase y coordenadas de Santiago de María.
+- `js/utils.js`: Semáforo de 30 días, temporizador en vivo, compresor WebP de fotos, generador `.ics` con alarma `-PT5H` (5 horas antes) y formato DUI.
+- `js/api.js`: Cliente Supabase (Auth por DUI, RPCs cifradas, Storage, Auditoría, Superadmin e IA Gemini 3.5 Flash Lite).
+- `js/gis.js`: Motor de mapas Leaflet con radios de alcance y popups interactivos.
+- `js/ui.js` y `js/app.js`: Vistas Kanban (**Comunidades** y **Familias**), **Mapa GIS**, **Calendario**, **Reportes** y **Panel Superadmin**.
+- `supabase/functions/`: Código fuente de referencia de Edge Functions.
