@@ -69,9 +69,17 @@ window.SistemaNI.utils = (function () {
 
   function formatMaterials(s) {
     var parts = [];
-    if (s.mat_cemento > 0) parts.push(s.mat_cemento + " cemento");
-    if (s.mat_laminas > 0) parts.push(s.mat_laminas + " láminas");
-    if (s.mat_luminarias > 0) parts.push(s.mat_luminarias + " lámparas");
+    if (Array.isArray(s.materials_json) && s.materials_json.length > 0) {
+      s.materials_json.forEach(function (m) {
+        if (m && Number(m.quantity) > 0) {
+          parts.push(m.quantity + " " + m.name + (m.unit ? " (" + m.unit + ")" : ""));
+        }
+      });
+    } else {
+      if (s.mat_cemento > 0) parts.push(s.mat_cemento + " cemento");
+      if (s.mat_laminas > 0) parts.push(s.mat_laminas + " láminas");
+      if (s.mat_luminarias > 0) parts.push(s.mat_luminarias + " lámparas");
+    }
     if (s.mat_otros && s.mat_otros.trim()) parts.push(s.mat_otros.trim());
     return parts.length ? parts.join(" · ") : "Sin materiales especificados";
   }

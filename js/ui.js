@@ -29,9 +29,12 @@ window.SistemaNI.ui = (function () {
         state.profile.dui_masked;
     }
 
+    var comCount = state.solicitudes.filter(function (s) { return s.tipo === "comunidad"; }).length;
+    var famCount = state.solicitudes.filter(function (s) { return s.tipo === "familia"; }).length;
+
     var tabs = [
-      { id: "comunidades", label: "Comunidades" },
-      { id: "familias", label: "Familias" },
+      { id: "comunidades", label: "Comunidades (" + comCount + ")" },
+      { id: "familias", label: "Familias (" + famCount + ")" },
       { id: "gis", label: "Mapa GIS" },
       { id: "calendario", label: "Calendario" },
       { id: "estructura", label: "Estructura" }
@@ -169,6 +172,7 @@ window.SistemaNI.ui = (function () {
         ? '<button id="btn-new-sol" type="button" class="btn btn-primary">+ Nueva Solicitud (' + (tipo === "comunidad" ? "Comunidad" : "Familia") + ")</button>"
         : '<span style="font-size:11.5px;font-weight:700;color:#64748b;">Solo lectura pública · Inicia sesión como Admin para registrar</span>') +
       "  </div>" +
+      (state.kanbanError ? '<div class="alert alert-danger" style="margin-top:12px;">' + utils.escapeHtml(state.kanbanError) + "</div>" : "") +
       '  <div class="kpi-grid">' +
       '    <div class="kpi-box"><div class="kpi-label">Total Solicitudes</div><div class="kpi-value">' + scoped.length + "</div></div>" +
       '    <div class="kpi-box"><div class="kpi-label">' + (tipo === "comunidad" ? "Personas Beneficiadas" : "Votos Proyectados") + '</div><div class="kpi-value" style="color:#0891b2;">' + (tipo === "comunidad" ? totalPeople : totalVotes) + "</div></div>" +
@@ -1234,6 +1238,45 @@ window.SistemaNI.ui = (function () {
 
     // Valores numéricos: en blanco si es nuevo o 0 para evitar ceros molestos al escribir
     function blankIfZero(n) { return n && n > 0 ? String(n) : ""; }
+    var invItems = state.inventoryItems || [];
+    var existingMatMap = {};
+    if (existing && Array.isArray(existing.materials_json)) {
+      existing.materials_json.forEach(function (m) {
+        if (m && m.item_id) existingMatMap[m.item_id] = m.quantity;
+      });
+    }
+    function getExistingQty(invItem) {
+      if (existingMatMap[invItem.id] != null) return existingMatMap[invItem.id];
+      if (!existing) return 0;
+      if (invItem.slug === "cemento") return existing.mat_cemento || 0;
+      if (invItem.slug === "laminas") return existing.mat_laminas || 0;
+      if (invItem.slug === "lamparas") return existing.mat_luminarias || 0;
+      return 0;
+    }
+
+    var dynamicMaterialsHtml =
+      '<div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;">' +
+      '    <div class="field-label" style="margin:0;">Materiales y Existencias en Inventario</div>' +
+      '    <span style="font-size:10.5px;color:#64748b;font-weight:700;">Se descuenta al pasar a En Proceso</span>' +
+      "  </div>" +
+      (invItems.length === 0
+        ? '<p style="font-size:12px;color:#64748b;">No hay materiales configurados en Inventario.</p>'
+        : invItems
+            .map(function (it) {
+              var qty = getExistingQty(it);
+              var noStock = (it.stock_current || 0) <= 0;
+              return (
+                '<div class="mat-row">' +
+                '  <div><div style="font-size:12.5px;font-weight:800;color:#0f172a;">' + utils.escapeHtml(it.name) + '</div><div style="font-size:10.5px;color:#64748b;font-weight:600;">Unidad: ' + utils.escapeHtml(it.unit) + "</div></div>" +
+                '  <span class="badge ' + (noStock ? "badge-rojo" : "badge-verde") + '">Existencia: ' + it.stock_current + "</span>" +
+                '  <input type="text" inputmode="numeric" placeholder="0" data-mat-item-id="' + it.id + '" data-mat-slug="' + utils.escapeHtml(it.slug) + '" class="input-glass" style="padding:7px 10px;text-align:center;" value="' + blankIfZero(qty) + '" />' +
+                "</div>"
+              );
+            })
+            .join("")) +
+      '  <input id="sol-otros" type="text" class="input-glass" placeholder="Detalle u otros recursos adicionales..." value="' + utils.escapeHtml(existing && existing.mat_otros ? existing.mat_otros : "") + '" />' +
+      "</div>";
 
     modalRoot.innerHTML =
       '<div class="modal-backdrop" id="sol-backdrop">' +
@@ -1291,14 +1334,9 @@ window.SistemaNI.ui = (function () {
       '            <div id="sol-colonia-list" class="combo-list hidden"></div>' +
       "          </div>" +
       (effectiveTipo === "comunidad"
-        ? '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
-          '  <div class="field-label">Materiales y Alcance Comunitario</div>' +
-          '  <div class="grid-3">' +
-          '    <div><label class="field-label">Cemento (bolsas)</label><input id="sol-cem" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_cemento : 0) + '" /></div>' +
-          '    <div><label class="field-label">Láminas</label><input id="sol-lam" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_laminas : 0) + '" /></div>' +
-          '    <div><label class="field-label">Lámparas</label><input id="sol-lum" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_luminarias : 0) + '" /></div>' +
-          "  </div>" +
-          '  <input id="sol-otros" type="text" class="input-glass" placeholder="Otros materiales (tubería, pintura, víveres...)" value="' + utils.escapeHtml(existing && existing.mat_otros ? existing.mat_otros : "") + '" />' +
+        ? dynamicMaterialsHtml +
+          '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
+          '  <div class="field-label">Alcance Comunitario y Centro de Votación</div>' +
           '  <div class="grid-2">' +
           '    <div><label class="field-label">Hogares beneficiados</label><input id="sol-hogares" type="text" inputmode="numeric" placeholder="10" class="input-glass" value="' + (existing ? existing.households_count : "") + '" /></div>' +
           '    <div><label class="field-label">Personas / hogar</label><input id="sol-pers-hogar" type="text" inputmode="numeric" placeholder="4" class="input-glass" value="' + (existing ? existing.members_per_household : "4") + '" /></div>' +
@@ -1313,19 +1351,14 @@ window.SistemaNI.ui = (function () {
           "  </div>" +
           '  <input id="sol-vc-name" type="text" class="input-glass ' + (isVoting ? "" : "hidden") + '" placeholder="Especificar Centro de Votación beneficiado *" value="' + utils.escapeHtml(existing && existing.voting_center_name ? existing.voting_center_name : "") + '" />' +
           "</div>"
-        : '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
+        : dynamicMaterialsHtml +
+          '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
           '  <div class="field-label">Conteo Familiar y Proyección de Votos</div>' +
           '  <div class="grid-2">' +
           '    <div><label class="field-label">Total miembros hogar</label><input id="sol-fam-total" type="text" inputmode="numeric" placeholder="4" class="input-glass" value="' + (existing ? existing.family_members_total : "") + '" /></div>' +
           '    <div><label class="field-label">Mayores de edad (Votos)</label><input id="sol-fam-votos" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.adult_voters_count) : "") + '" /></div>' +
           "  </div>" +
           '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>🗳️ Conteo de votos mayores de edad:</span><strong id="sol-auto-votos" style="font-size:16px;">' + (existing ? existing.adult_voters_count : 0) + " votos</strong></div>" +
-          '  <div class="grid-3">' +
-          '    <div><label class="field-label">Cemento</label><input id="sol-cem" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_cemento : 0) + '" /></div>' +
-          '    <div><label class="field-label">Láminas</label><input id="sol-lam" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_laminas : 0) + '" /></div>' +
-          '    <div><label class="field-label">Lámparas</label><input id="sol-lum" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + blankIfZero(existing ? existing.mat_luminarias : 0) + '" /></div>' +
-          "  </div>" +
-          '  <input id="sol-otros" type="text" class="input-glass" placeholder="Detalle adicional de ayuda familiar..." value="' + utils.escapeHtml(existing && existing.mat_otros ? existing.mat_otros : "") + '" />' +
           "</div>") +
       '          <div class="alert alert-success">' +
       '            <div class="field-label" style="color:#065f46;">Verificación Obligatoria · Sara Zelaya *</div>' +
@@ -1410,8 +1443,11 @@ window.SistemaNI.ui = (function () {
     document.getElementById("sol-cancel-btn").addEventListener("click", closeModal);
 
     // Clean numeric inputs (no leading zeros)
-    ["sol-cem", "sol-lam", "sol-lum", "sol-hogares", "sol-pers-hogar", "sol-fam-total", "sol-fam-votos"].forEach(function (id) {
+    ["sol-hogares", "sol-pers-hogar", "sol-fam-total", "sol-fam-votos"].forEach(function (id) {
       utils.bindCleanNumeric(document.getElementById(id));
+    });
+    modalRoot.querySelectorAll("[data-mat-item-id]").forEach(function (el) {
+      utils.bindCleanNumeric(el);
     });
 
     // Origin Estructura vs Consejo
@@ -1739,6 +1775,21 @@ window.SistemaNI.ui = (function () {
       var coloniaFinal = colInput.value.trim();
       var vcFinal = effectiveTipo === "comunidad" && isVoting ? document.getElementById("sol-vc-name").value.trim() : "";
 
+      var materialsList = [];
+      var matCem = 0;
+      var matLam = 0;
+      var matLum = 0;
+      modalRoot.querySelectorAll("[data-mat-item-id]").forEach(function (el) {
+        var q = Math.max(0, Number(el.value) || 0);
+        if (q > 0) {
+          materialsList.push({ item_id: el.getAttribute("data-mat-item-id"), quantity: q });
+          var slug = el.getAttribute("data-mat-slug");
+          if (slug === "cemento") matCem = q;
+          if (slug === "laminas") matLam = q;
+          if (slug === "lamparas") matLum = q;
+        }
+      });
+
       var payload = {
         tipo: effectiveTipo,
         origin_type: originType,
@@ -1752,9 +1803,10 @@ window.SistemaNI.ui = (function () {
         lat: currentLat,
         lng: currentLng,
         radius_meters: currentRadius,
-        mat_cemento: Math.max(0, Number(document.getElementById("sol-cem").value) || 0),
-        mat_laminas: Math.max(0, Number(document.getElementById("sol-lam").value) || 0),
-        mat_luminarias: Math.max(0, Number(document.getElementById("sol-lum").value) || 0),
+        materials: materialsList,
+        mat_cemento: matCem,
+        mat_laminas: matLam,
+        mat_luminarias: matLum,
         mat_otros: document.getElementById("sol-otros").value.trim(),
         is_voting_center: effectiveTipo === "comunidad" ? isVoting : false,
         voting_center_name: vcFinal,

@@ -35,7 +35,8 @@ window.SistemaNI = window.SistemaNI || {};
     superMsg: null,
     superErr: null,
     invMsg: null,
-    invErr: null
+    invErr: null,
+    kanbanError: null
   };
 
   var loadingEl = document.getElementById("loading-screen");
@@ -167,11 +168,15 @@ window.SistemaNI = window.SistemaNI || {};
     },
     moveStatus: function (item, nextStatus) {
       if (!state.profile || item.status === nextStatus) return;
+      state.kanbanError = null;
       if (nextStatus === "en_proceso" && (!item.scheduled_delivery_at || !item.assigned_responsible)) {
         handlers.openMoveToProcess(item);
         return;
       }
-      api.updateSolicitud(item.id, { status: nextStatus }).then(refreshAllData);
+      api.updateSolicitud(item.id, { status: nextStatus }).then(refreshAllData).catch(function (err) {
+        state.kanbanError = err.message;
+        renderCurrentTab();
+      });
     },
     setGisFilter: function (key, val) { state[key] = val; renderCurrentTab(); },
     toggleGisFilter: function (key) { state[key] = !state[key]; renderCurrentTab(); },
@@ -328,6 +333,32 @@ window.SistemaNI = window.SistemaNI || {};
       }
     });
   }, 60000);
+
+  // Navbar colapsable con flecha izquierda arriba
+  var navWrap = document.getElementById("navbar-wrap");
+  var navCollapseBtn = document.getElementById("nav-collapse-btn");
+  var navExpandFab = document.getElementById("nav-expand-fab");
+
+  function setNavbarCollapsed(collapsed) {
+    navWrap.classList.toggle("nav-collapsed", collapsed);
+    navExpandFab.classList.toggle("hidden", !collapsed);
+  }
+
+  navCollapseBtn.addEventListener("click", function () { setNavbarCollapsed(true); });
+  navExpandFab.addEventListener("click", function () { setNavbarCollapsed(false); });
+
+  // Refresco automático en vivo para vista pública y multi-usuario
+  setInterval(function () {
+    if (!document.getElementById("modal-root").innerHTML) {
+      refreshAllData().catch(function () {});
+    }
+  }, 25000);
+
+  window.addEventListener("focus", function () {
+    if (!document.getElementById("modal-root").innerHTML) {
+      refreshAllData().catch(function () {});
+    }
+  });
 
   document.getElementById("logout-btn").addEventListener("click", function () {
     api.signOut().then(function () {
