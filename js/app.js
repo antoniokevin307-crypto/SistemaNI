@@ -152,14 +152,15 @@ window.SistemaNI = window.SistemaNI || {};
       if (!state.profile) return;
       ui.openSolicitudModal(state, tipo, item, refreshAllData);
     },
-    openMoveToProcess: function (item) {
+    openMoveToProcess: function (item, isPostpone) {
       if (!state.profile) return;
-      ui.openMoveToProcessModal(item, state.profile.full_name, function (data) {
+      ui.openMoveToProcessModal(item, Boolean(isPostpone), function (data) {
         return api
           .updateSolicitud(item.id, {
             status: "en_proceso",
             scheduled_delivery_at: data.scheduled_delivery_at,
-            assigned_responsible: data.assigned_responsible,
+            assigned_responsible: item.gestor_nombre || item.assigned_responsible || state.profile.full_name,
+            is_postponed: Boolean(isPostpone),
             sara_zelaya_present: data.sara_zelaya_present,
             sara_zelaya_verified: true
           })
@@ -169,8 +170,8 @@ window.SistemaNI = window.SistemaNI || {};
     moveStatus: function (item, nextStatus) {
       if (!state.profile || item.status === nextStatus) return;
       state.kanbanError = null;
-      if (nextStatus === "en_proceso" && (!item.scheduled_delivery_at || !item.assigned_responsible)) {
-        handlers.openMoveToProcess(item);
+      if (nextStatus === "en_proceso" && (item.status === "recibida" || !item.scheduled_delivery_at)) {
+        handlers.openMoveToProcess(item, false);
         return;
       }
       api.updateSolicitud(item.id, { status: nextStatus }).then(refreshAllData).catch(function (err) {

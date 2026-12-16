@@ -246,6 +246,7 @@ window.SistemaNI.ui = (function () {
               ? '<span class="badge badge-sky">👥 ' + item.benefited_people_count + " pers.</span>"
               : '<span class="badge badge-indigo">🗳️ ' + item.adult_voters_count + " votos</span>") +
             (item.is_voting_center ? '<span class="badge badge-dark">Beneficia Centro Votación</span>' : "") +
+            (item.is_postponed && item.status === "en_proceso" ? '<span class="badge badge-amarillo">Pospuesta</span>' : "") +
             (item.overlap_detected ? '<span class="badge badge-amarillo">Solapado</span>' : "") +
             (item.concentration_alert ? '<span class="badge badge-rojo">Concentración</span>' : "") +
             "  </div>" +
@@ -258,7 +259,10 @@ window.SistemaNI.ui = (function () {
             (canEdit && col.id === "recibida"
               ? '<button type="button" data-move-process="' + item.id + '" class="btn btn-amber-soft" style="width:100%;margin-top:8px;padding:7px;">Pasar a En Proceso →</button>'
               : canEdit && col.id === "en_proceso"
-                ? '<button type="button" data-move-done="' + item.id + '" class="btn btn-emerald-soft" style="width:100%;margin-top:8px;padding:7px;">Marcar Entregada →</button>'
+                ? '<div class="grid-2" style="margin-top:8px;gap:6px;">' +
+                  '  <button type="button" data-postpone-id="' + item.id + '" class="btn btn-amber-soft" style="padding:7px;">Posponer</button>' +
+                  '  <button type="button" data-move-done="' + item.id + '" class="btn btn-emerald-soft" style="padding:7px;">Entregada →</button>' +
+                  "</div>"
                 : "") +
             "</article>";
         });
@@ -299,7 +303,7 @@ window.SistemaNI.ui = (function () {
       var id = card.getAttribute("data-card-id");
       if (canEdit) card.addEventListener("dragstart", function () { draggedId = id; });
       card.addEventListener("click", function (e) {
-        if (e.target.closest("[data-move-process]") || e.target.closest("[data-move-done]")) return;
+        if (e.target.closest("[data-move-process]") || e.target.closest("[data-move-done]") || e.target.closest("[data-postpone-id]")) return;
         var found = state.solicitudes.find(function (x) { return x.id === id; });
         if (!found) return;
         if (canEdit) handlers.openSolicitudModal(found.tipo, found);
@@ -323,7 +327,15 @@ window.SistemaNI.ui = (function () {
         btn.addEventListener("click", function (e) {
           e.stopPropagation();
           var found = state.solicitudes.find(function (x) { return x.id === btn.getAttribute("data-move-process"); });
-          if (found) handlers.openMoveToProcess(found);
+          if (found) handlers.openMoveToProcess(found, false);
+        });
+      });
+
+      container.querySelectorAll("[data-postpone-id]").forEach(function (btn) {
+        btn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var found = state.solicitudes.find(function (x) { return x.id === btn.getAttribute("data-postpone-id"); });
+          if (found) handlers.openMoveToProcess(found, true);
         });
       });
 
@@ -1249,12 +1261,13 @@ window.SistemaNI.ui = (function () {
     var hasUserPinned = Boolean(existing);
     var currentRadius = existing ? existing.radius_meters : (effectiveTipo === "comunidad" ? 350 : 120);
     var currentColonia = existing ? existing.colonia_canton : "";
-    var originType = existing ? (existing.origin_type || "estructura") : "estructura";
-    var gestorTipo = existing ? (existing.gestor_tipo || "estructura") : "estructura";
-    var gestorEstId = existing ? (existing.gestor_estructura_id || "") : (estructura[0] ? estructura[0].id : "");
-    var isVoting = existing ? existing.is_voting_center : false;
+    var originType = existing ? (existing.origin_type || "estructura") : "unset";
+    var gestorTipo = existing ? (existing.gestor_tipo || "estructura") : "unset";
+    var gestorEstId = existing ? (existing.gestor_estructura_id || "") : "";
+    var isVotingChoice = existing ? (existing.is_voting_center ? "si" : "no") : "unset";
     var saraChoice = existing && existing.sara_zelaya_verified ? (existing.sara_zelaya_present ? "si" : "no") : "unset";
     var statusVal = existing ? existing.status : "recibida";
+    var isPostponed = existing ? Boolean(existing.is_postponed) : false;
     var pii = (existing && existing.sensitive_payload) || {};
     var currentStep = 1;
     var totalSteps = 5;
@@ -1344,14 +1357,15 @@ window.SistemaNI.ui = (function () {
       '          <button type="button" id="gest-ext-btn" class="btn ' + (gestorTipo === "externo" ? "btn-primary" : "btn-soft") + '">Miembro Externo</button>' +
       "        </div>" +
       '        <div id="gest-est-wrap" class="' + (gestorTipo === "estructura" ? "" : "hidden") + '">' +
-      '          <label class="field-label">Integrante de Estructura</label>' +
+      '          <label class="field-label">Integrante de Estructura *</label>' +
       '          <select id="gest-est-sel" class="input-glass">' +
+      '            <option value="" ' + (!gestorEstId ? "selected" : "") + ">Selecciona un integrante...</option>" +
       estructura.map(function (m) {
         return '<option value="' + m.id + '" ' + (m.id === gestorEstId ? "selected" : "") + ">" + utils.escapeHtml(m.full_name + " — " + m.cargo) + "</option>";
       }).join("") +
       '            <option value="__manual__">Escribir nombre manualmente...</option>' +
       "          </select>" +
-      '          <input id="gest-est-manual" type="text" class="input-glass ' + (estructura.length && gestorEstId !== "__manual__" ? "hidden" : "") + '" style="margin-top:8px;" placeholder="Nombre completo del miembro de estructura" value="' + utils.escapeHtml(existing && existing.gestor_nombre ? existing.gestor_nombre : "") + '" />' +
+      '          <input id="gest-est-manual" type="text" class="input-glass ' + (gestorEstId === "__manual__" || (existing && existing.gestor_tipo === "estructura" && !gestorEstId) ? "" : "hidden") + '" style="margin-top:8px;" placeholder="Nombre completo del miembro de estructura *" value="' + utils.escapeHtml(existing && existing.gestor_nombre ? existing.gestor_nombre : "") + '" />' +
       "        </div>" +
       '        <div id="gest-ext-wrap" class="' + (gestorTipo === "externo" ? "" : "hidden") + '" style="display:flex;flex-direction:column;gap:8px;">' +
       '          <input id="gest-ext-name" type="text" class="input-glass" placeholder="Nombre completo del miembro externo *" value="' + utils.escapeHtml(gestorTipo === "externo" && existing ? existing.gestor_nombre : "") + '" />' +
@@ -1387,50 +1401,60 @@ window.SistemaNI.ui = (function () {
       dynamicMaterialsHtml +
       (effectiveTipo === "comunidad"
         ? '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
-          '  <div class="field-label">Alcance Comunitario y Centro de Votación</div>' +
+          '  <div class="field-label">Alcance Comunitario y Centro de Votación *</div>' +
           '  <div class="grid-2">' +
-          '    <div><label class="field-label">Hogares beneficiados</label><input id="sol-hogares" type="text" inputmode="numeric" placeholder="10" class="input-glass" value="' + (existing ? existing.households_count : "") + '" /></div>' +
-          '    <div><label class="field-label">Personas / hogar</label><input id="sol-pers-hogar" type="text" inputmode="numeric" placeholder="4" class="input-glass" value="' + (existing ? existing.members_per_household : "4") + '" /></div>' +
+          '    <div><label class="field-label">Hogares beneficiados *</label><input id="sol-hogares" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.households_count) : "") + '" /></div>' +
+          '    <div><label class="field-label">Personas / hogar *</label><input id="sol-pers-hogar" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.members_per_household) : "") + '" /></div>' +
           "  </div>" +
           '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>👥 Personas beneficiadas (automático):</span><strong id="sol-auto-benef" style="font-size:16px;">' + (existing ? existing.benefited_people_count : 0) + "</strong></div>" +
           '  <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid rgba(148,163,184,0.2);">' +
-          '    <span style="font-size:12px;font-weight:700;">🗳️ ¿Beneficia a algún Centro de Votación?</span>' +
+          '    <span style="font-size:12px;font-weight:700;">🗳️ ¿Beneficia a algún Centro de Votación? *</span>' +
           '    <div style="display:flex;gap:6px;">' +
-          '      <button type="button" id="vc-si" class="btn ' + (isVoting ? "btn-primary" : "btn-soft") + '" style="padding:6px 12px;">Sí</button>' +
-          '      <button type="button" id="vc-no" class="btn ' + (!isVoting ? "btn-primary" : "btn-soft") + '" style="padding:6px 12px;">No</button>' +
+          '      <button type="button" id="vc-si" class="btn ' + (isVotingChoice === "si" ? "btn-primary" : "btn-soft") + '" style="padding:6px 12px;">Sí</button>' +
+          '      <button type="button" id="vc-no" class="btn ' + (isVotingChoice === "no" ? "btn-primary" : "btn-soft") + '" style="padding:6px 12px;">No</button>' +
           "    </div>" +
           "  </div>" +
-          '  <input id="sol-vc-name" type="text" class="input-glass ' + (isVoting ? "" : "hidden") + '" placeholder="Especificar Centro de Votación beneficiado *" value="' + utils.escapeHtml(existing && existing.voting_center_name ? existing.voting_center_name : "") + '" />' +
+          '  <input id="sol-vc-name" type="text" class="input-glass ' + (isVotingChoice === "si" ? "" : "hidden") + '" placeholder="Especificar Centro de Votación beneficiado *" value="' + utils.escapeHtml(existing && existing.voting_center_name ? existing.voting_center_name : "") + '" />' +
           "</div>"
         : '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
-          '  <div class="field-label">Conteo Electoral Familiar</div>' +
+          '  <div class="field-label">Conteo Electoral Familiar *</div>' +
           '  <div><label class="field-label">Miembros mayores de edad (Conteo de votos) *</label><input id="sol-fam-votos" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.adult_voters_count) : "") + '" /></div>' +
           '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>🗳️ Votos mayores de edad:</span><strong id="sol-auto-votos" style="font-size:16px;">' + (existing ? existing.adult_voters_count : 0) + " votos</strong></div>" +
           "</div>") +
       '        <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">' +
       '          <div class="field-label">Datos del Beneficiario / Solicitante</div>' +
       '          <div class="grid-2">' +
-      '            <div><label class="field-label">Nombre del Beneficiario ' + (effectiveTipo === "familia" ? "*" : "") + '</label><input id="pii-name" type="text" class="input-glass" placeholder="Nombre completo del solicitante" value="' + utils.escapeHtml(pii.beneficiary_full_name || (effectiveTipo === "familia" && existing ? existing.title : "")) + '" /></div>' +
+      '            <div><label class="field-label">Nombre del Beneficiario *</label><input id="pii-name" type="text" class="input-glass" placeholder="Nombre completo del solicitante" value="' + utils.escapeHtml(pii.beneficiary_full_name || (effectiveTipo === "familia" && existing ? existing.title : "")) + '" /></div>' +
       '            <div><label class="field-label">Teléfono del Solicitante</label><input id="pii-phone" type="text" class="input-glass" placeholder="7000-0000" value="' + utils.escapeHtml(pii.beneficiary_phone || "") + '" /></div>' +
       "          </div>" +
       '          <div><label class="field-label">Observaciones del Acta (opcional)</label><textarea id="pii-notes" rows="2" class="input-glass" placeholder="Notas u observaciones del acta...">' + utils.escapeHtml(pii.notes || "") + "</textarea></div>" +
       "        </div>" +
       "      </div>" +
-      // PASO 5: Programación, Verificación Obligatoria Sara Zelaya y Guardar
+      // PASO 5: Acta Recibida / Estado, Sara Zelaya y Anexos (solo en Entregada)
       '      <div data-wiz-pane="5" class="hidden" style="display:flex;flex-direction:column;gap:12px;">' +
       '        <div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
-      '          <div class="field-label">5. Estado y Programación de Entrega</div>' +
-      '          <div class="grid-3">' +
-      ["recibida", "en_proceso", "entregada"]
-        .map(function (st) {
-          return '<button type="button" data-sol-st="' + st + '" class="btn ' + (statusVal === st ? "btn-primary" : "btn-soft") + '">' + st.replace("_", " ").toUpperCase() + "</button>";
-        })
-        .join("") +
+      '          <div class="field-label">5. Estado del Acta y Fechas</div>' +
+      (existing
+        ? '        <div class="grid-3">' +
+          ["recibida", "en_proceso", "entregada"]
+            .map(function (st) {
+              return '<button type="button" data-sol-st="' + st + '" class="btn ' + (statusVal === st ? "btn-primary" : "btn-soft") + '">' + st.replace("_", " ").toUpperCase() + "</button>";
+            })
+            .join("") +
+          "        </div>"
+        : '        <div class="alert alert-info" style="padding:10px 12px;">Estado inicial: <strong>RECIBIDA</strong> · El semáforo de 30 días iniciará desde la fecha y hora de recepción del acta.</div>') +
+      '          <div id="step5-received-wrap">' +
+      '            <label class="field-label">Fecha y hora de recepción del acta (para el Semáforo 30d) *</label>' +
+      '            <input id="sol-received" type="datetime-local" class="input-glass" value="' + utils.toLocalDatetimeInput(existing ? existing.received_at : new Date().toISOString()) + '" />' +
       "          </div>" +
-      '          <div class="grid-2">' +
-      '            <div><label class="field-label">Fecha entrega (alarma 5h antes)</label><input id="sol-sched" type="datetime-local" class="input-glass" value="' + (existing && existing.scheduled_delivery_at ? utils.toLocalDatetimeInput(existing.scheduled_delivery_at) : "") + '" /></div>' +
-      '            <div><label class="field-label">Responsable</label><input id="sol-resp" type="text" class="input-glass" placeholder="Nombre del responsable" value="' + utils.escapeHtml(existing && existing.assigned_responsible ? existing.assigned_responsible : "") + '" /></div>' +
+      '          <div id="step5-delivery-wrap" class="hidden" style="display:flex;flex-direction:column;gap:8px;">' +
+      '            <div><label class="field-label">Fecha y hora programada de entrega (alarma 5h antes) *</label><input id="sol-sched" type="datetime-local" class="input-glass" value="' + (existing && existing.scheduled_delivery_at ? utils.toLocalDatetimeInput(existing.scheduled_delivery_at) : "") + '" /></div>' +
+      '            <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer;">' +
+      '              <input id="sol-postponed" type="checkbox" ' + (isPostponed ? "checked" : "") + ' style="width:16px;height:16px;" />' +
+      "              <span>Marcar entrega como pospuesta</span>" +
+      "            </label>" +
       "          </div>" +
+      '          <div id="step5-resp-chip" class="alert alert-info" style="padding:8px 12px;"></div>' +
       "        </div>" +
       '        <div class="alert alert-success">' +
       '          <div class="field-label" style="color:#065f46;">Verificación Obligatoria · Sara Zelaya *</div>' +
@@ -1440,17 +1464,15 @@ window.SistemaNI.ui = (function () {
       '            <button type="button" id="sara-no" class="btn ' + (saraChoice === "no" ? "btn-primary" : "btn-soft") + '">No asiste</button>' +
       "          </div>" +
       "        </div>" +
-      (existing
-        ? '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
-          '  <div class="field-label">📷 Anexos Antes / Después (WebP Optimizado)</div>' +
-          '  <div class="grid-2">' +
-          '    <label class="btn btn-soft" style="border:1px dashed #06b6d4;">Subir Foto Antes<input id="up-antes" type="file" accept="image/*" class="hidden" /></label>' +
-          '    <label class="btn btn-soft" style="border:1px dashed #10b981;">Subir Foto Después<input id="up-despues" type="file" accept="image/*" class="hidden" /></label>' +
-          "  </div>" +
-          '  <div id="sol-comp-info" class="hidden alert alert-success" style="padding:8px 10px;"></div>' +
-          '  <div id="sol-anexos-grid" class="grid-3"></div>' +
-          "</div>"
-        : "") +
+      '        <div id="step5-anexos-wrap" class="sub-card hidden" style="display:flex;flex-direction:column;gap:10px;">' +
+      '          <div class="field-label">📷 Anexos de Entrega (Fotos Antes / Después — WebP Optimizado)</div>' +
+      '          <div class="grid-2">' +
+      '            <label class="btn btn-soft" style="border:1px dashed #06b6d4;">Subir Foto Antes<input id="up-antes" type="file" accept="image/*" class="hidden" /></label>' +
+      '            <label class="btn btn-soft" style="border:1px dashed #10b981;">Subir Foto Después<input id="up-despues" type="file" accept="image/*" class="hidden" /></label>' +
+      "          </div>" +
+      '          <div id="sol-comp-info" class="hidden alert alert-success" style="padding:8px 10px;"></div>' +
+      '          <div id="sol-anexos-grid" class="grid-3"></div>' +
+      "        </div>" +
       "      </div>" +
       '      <div id="sol-form-error" class="alert alert-danger hidden"></div>' +
       '      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:12px;border-top:1px solid rgba(148,163,184,0.25);">' +
@@ -1487,19 +1509,63 @@ window.SistemaNI.ui = (function () {
       errBox.classList.add("hidden");
     }
 
+    function resolveGestorInfo() {
+      var gNombre = "";
+      var gEstId = "";
+      var gContacto = "";
+      if (gestorTipo === "estructura") {
+        if (gestSel.value && gestSel.value !== "__manual__") {
+          gEstId = gestSel.value;
+          var foundM = estructura.find(function (m) { return m.id === gEstId; });
+          gNombre = foundM ? foundM.full_name : "";
+        } else {
+          gNombre = document.getElementById("gest-est-manual").value.trim();
+        }
+      } else if (gestorTipo === "externo") {
+        gNombre = document.getElementById("gest-ext-name").value.trim();
+        gContacto = document.getElementById("gest-ext-phone").value.trim();
+      }
+      return { gNombre: gNombre, gEstId: gEstId, gContacto: gContacto };
+    }
+
+    function refreshStep5Visibility() {
+      var recWrap = document.getElementById("step5-received-wrap");
+      var delWrap = document.getElementById("step5-delivery-wrap");
+      var respChip = document.getElementById("step5-resp-chip");
+      var anxWrap = document.getElementById("step5-anexos-wrap");
+      var g = resolveGestorInfo();
+
+      recWrap.classList.toggle("hidden", statusVal !== "recibida");
+      delWrap.classList.toggle("hidden", statusVal !== "en_proceso");
+      anxWrap.classList.toggle("hidden", !existing || statusVal !== "entregada");
+
+      respChip.innerHTML =
+        statusVal === "entregada"
+          ? "✓ <strong>Responsable de gestión:</strong> " + utils.escapeHtml(g.gNombre || "Por definir") + " (Entrega completada)"
+          : "👤 <strong>Responsable asignado automáticamente:</strong> " + utils.escapeHtml(g.gNombre || "Por definir");
+    }
+
     function validateStep(step) {
       clearStepErr();
+      if (step === 1) {
+        if (originType === "unset") {
+          showStepErr("Selecciona si la solicitud es de Estructura o de Consejo.");
+          return false;
+        }
+      }
       if (step === 2) {
+        if (gestorTipo === "unset") {
+          showStepErr("Selecciona si gestionó un Miembro de Estructura o un Miembro Externo.");
+          return false;
+        }
+        var g = resolveGestorInfo();
         if (gestorTipo === "estructura") {
-          var gName = gestSel.value && gestSel.value !== "__manual__"
-            ? (estructura.find(function (m) { return m.id === gestSel.value; }) || {}).full_name
-            : document.getElementById("gest-est-manual").value.trim();
-          if (!gName) {
+          if (!g.gNombre) {
             showStepErr("Selecciona o escribe el nombre del miembro de Estructura que gestionó.");
             return false;
           }
         } else {
-          if (!document.getElementById("gest-ext-name").value.trim() || !document.getElementById("gest-ext-phone").value.trim()) {
+          if (!g.gNombre || !g.gContacto) {
             showStepErr("Para miembro externo debes ingresar nombre completo y número de contacto.");
             return false;
           }
@@ -1516,11 +1582,29 @@ window.SistemaNI.ui = (function () {
         }
       }
       if (step === 4) {
-        if (effectiveTipo === "comunidad" && isVoting && !document.getElementById("sol-vc-name").value.trim()) {
-          showStepErr("Especifica cuál Centro de Votación se beneficia.");
-          return false;
+        if (effectiveTipo === "comunidad") {
+          var hVal = document.getElementById("sol-hogares").value.trim();
+          var pVal = document.getElementById("sol-pers-hogar").value.trim();
+          if (!hVal || Number(hVal) <= 0 || !pVal || Number(pVal) <= 0) {
+            showStepErr("Ingresa la cantidad de hogares beneficiados y personas por hogar.");
+            return false;
+          }
+          if (isVotingChoice === "unset") {
+            showStepErr("Selecciona Sí o No en '¿Beneficia a algún Centro de Votación?'.");
+            return false;
+          }
+          if (isVotingChoice === "si" && !document.getElementById("sol-vc-name").value.trim()) {
+            showStepErr("Especifica cuál Centro de Votación se beneficia.");
+            return false;
+          }
+        } else {
+          var fvStr = document.getElementById("sol-fam-votos").value.trim();
+          if (fvStr === "") {
+            showStepErr("Ingresa la cantidad de miembros mayores de edad (conteo de votos).");
+            return false;
+          }
         }
-        if (effectiveTipo === "familia" && !document.getElementById("pii-name").value.trim()) {
+        if (!document.getElementById("pii-name").value.trim()) {
           showStepErr("Ingresa el nombre del beneficiario / solicitante.");
           return false;
         }
@@ -1551,6 +1635,9 @@ window.SistemaNI.ui = (function () {
 
       if (currentStep === 3) {
         gis.invalidatePicker();
+      }
+      if (currentStep === 5) {
+        refreshStep5Visibility();
       }
 
       modalRoot.querySelectorAll("[data-jump-step]").forEach(function (dot) {
@@ -1661,8 +1748,8 @@ window.SistemaNI.ui = (function () {
                 document.getElementById("sol-coords").textContent = currentLat.toFixed(5) + ", " + currentLng.toFixed(5);
                 gis.updatePicker(currentLat, currentLng, currentRadius, otherSols);
               }
-              if (effectiveTipo === "comunidad" && match.has_voting_center && !existing) {
-                isVoting = true;
+              if (effectiveTipo === "comunidad" && match.has_voting_center && !existing && isVotingChoice === "unset") {
+                isVotingChoice = "si";
                 document.getElementById("vc-si").className = "btn btn-primary";
                 document.getElementById("vc-no").className = "btn btn-soft";
                 var vcn = document.getElementById("sol-vc-name");
@@ -1749,20 +1836,20 @@ window.SistemaNI.ui = (function () {
     if (effectiveTipo === "comunidad") {
       function updateBenef() {
         var h = Math.max(0, Number(document.getElementById("sol-hogares").value) || 0);
-        var m = Math.max(1, Number(document.getElementById("sol-pers-hogar").value) || 1);
+        var m = Math.max(0, Number(document.getElementById("sol-pers-hogar").value) || 0);
         document.getElementById("sol-auto-benef").textContent = String(h * m);
       }
       document.getElementById("sol-hogares").addEventListener("input", updateBenef);
       document.getElementById("sol-pers-hogar").addEventListener("input", updateBenef);
 
       document.getElementById("vc-si").addEventListener("click", function () {
-        isVoting = true;
+        isVotingChoice = "si";
         document.getElementById("vc-si").className = "btn btn-primary";
         document.getElementById("vc-no").className = "btn btn-soft";
         document.getElementById("sol-vc-name").classList.remove("hidden");
       });
       document.getElementById("vc-no").addEventListener("click", function () {
-        isVoting = false;
+        isVotingChoice = "no";
         document.getElementById("vc-si").className = "btn btn-soft";
         document.getElementById("vc-no").className = "btn btn-primary";
         var vcn = document.getElementById("sol-vc-name");
@@ -1796,6 +1883,7 @@ window.SistemaNI.ui = (function () {
         modalRoot.querySelectorAll("[data-sol-st]").forEach(function (x) {
           x.className = "btn " + (x.getAttribute("data-sol-st") === statusVal ? "btn-primary" : "btn-soft");
         });
+        refreshStep5Visibility();
       });
     });
 
@@ -1860,32 +1948,28 @@ window.SistemaNI.ui = (function () {
       e.preventDefault();
       clearStepErr();
 
-      if (!validateStep(2) || !validateStep(3) || !validateStep(4)) return;
+      if (!validateStep(1) || !validateStep(2) || !validateStep(3) || !validateStep(4)) return;
 
-      var gNombre = "";
-      var gEstId = "";
-      var gContacto = "";
-      if (gestorTipo === "estructura") {
-        if (gestSel.value && gestSel.value !== "__manual__") {
-          gEstId = gestSel.value;
-          var foundM = estructura.find(function (m) { return m.id === gEstId; });
-          gNombre = foundM ? foundM.full_name : "";
-        } else {
-          gNombre = document.getElementById("gest-est-manual").value.trim();
-        }
-      } else {
-        gNombre = document.getElementById("gest-ext-name").value.trim();
-        gContacto = document.getElementById("gest-ext-phone").value.trim();
-      }
+      var g = resolveGestorInfo();
+      var gNombre = g.gNombre;
+      var gEstId = g.gEstId;
+      var gContacto = g.gContacto;
 
       if (saraChoice === "unset") {
         showStepErr("Debes completar la verificación obligatoria de Sara Zelaya (Sí o No).");
         return;
       }
+
+      var receivedVal = document.getElementById("sol-received").value;
       var schedVal = document.getElementById("sol-sched").value;
-      var respVal = document.getElementById("sol-resp").value.trim();
-      if (statusVal === "en_proceso" && (!schedVal || !respVal)) {
-        showStepErr("Para estado 'En Proceso' debes asignar fecha/hora de entrega y responsable.");
+      var postponedVal = document.getElementById("sol-postponed").checked;
+
+      if (statusVal === "recibida" && !receivedVal) {
+        showStepErr("Ingresa la fecha y hora de recepción del acta.");
+        return;
+      }
+      if (statusVal === "en_proceso" && !schedVal) {
+        showStepErr("Para estado 'En Proceso' debes asignar la fecha y hora de entrega.");
         return;
       }
 
@@ -1894,7 +1978,8 @@ window.SistemaNI.ui = (function () {
       saveBtn.textContent = "Guardando...";
 
       var coloniaFinal = colInput.value.trim();
-      var vcFinal = effectiveTipo === "comunidad" && isVoting ? document.getElementById("sol-vc-name").value.trim() : "";
+      var isVotingBool = effectiveTipo === "comunidad" && isVotingChoice === "si";
+      var vcFinal = isVotingBool ? document.getElementById("sol-vc-name").value.trim() : "";
       var benefName = document.getElementById("pii-name").value.trim();
       var benefPhone = document.getElementById("pii-phone").value.trim();
       var finalTitle = effectiveTipo === "comunidad" ? document.getElementById("sol-title").value.trim() : benefName;
@@ -1934,10 +2019,10 @@ window.SistemaNI.ui = (function () {
         mat_laminas: matLam,
         mat_luminarias: matLum,
         mat_otros: document.getElementById("sol-otros").value.trim(),
-        is_voting_center: effectiveTipo === "comunidad" ? isVoting : false,
+        is_voting_center: isVotingBool,
         voting_center_name: vcFinal,
         households_count: effectiveTipo === "comunidad" ? Math.max(0, Number(document.getElementById("sol-hogares").value) || 0) : 1,
-        members_per_household: effectiveTipo === "comunidad" ? Math.max(1, Number(document.getElementById("sol-pers-hogar").value) || 4) : 1,
+        members_per_household: effectiveTipo === "comunidad" ? Math.max(1, Number(document.getElementById("sol-pers-hogar").value) || 1) : 1,
         benefited_people_count:
           effectiveTipo === "comunidad"
             ? Number(document.getElementById("sol-auto-benef").textContent) || 0
@@ -1946,8 +2031,10 @@ window.SistemaNI.ui = (function () {
         adult_voters_count: famVotos,
         sara_zelaya_verified: true,
         sara_zelaya_present: saraChoice === "si",
-        scheduled_delivery_at: schedVal ? new Date(schedVal).toISOString() : null,
-        assigned_responsible: respVal || null,
+        received_at: receivedVal ? new Date(receivedVal).toISOString() : new Date().toISOString(),
+        scheduled_delivery_at: statusVal === "en_proceso" && schedVal ? new Date(schedVal).toISOString() : (existing ? existing.scheduled_delivery_at : null),
+        assigned_responsible: gNombre,
+        is_postponed: statusVal === "en_proceso" ? postponedVal : false,
         beneficiary_full_name: benefName || gNombre,
         beneficiary_phone: benefPhone || gContacto,
         exact_address: "",
@@ -1957,7 +2044,7 @@ window.SistemaNI.ui = (function () {
       var req = existing ? api.updateSolicitud(existing.id, payload) : api.createSolicitud(payload);
       req
         .then(function () {
-          return api.ensureColoniaExists(coloniaFinal, currentLat, currentLng, isVoting, vcFinal);
+          return api.ensureColoniaExists(coloniaFinal, currentLat, currentLng, isVotingBool, vcFinal);
         })
         .then(function () {
           closeModal();
@@ -1971,27 +2058,28 @@ window.SistemaNI.ui = (function () {
     });
   }
 
-  function openMoveToProcessModal(solicitud, defaultResponsible, onConfirm) {
+  function openMoveToProcessModal(solicitud, isPostpone, onConfirm) {
     var modalRoot = document.getElementById("modal-root");
+    var respName = solicitud.gestor_nombre || solicitud.assigned_responsible || "Gestor asignado";
     modalRoot.innerHTML =
       '<div class="modal-backdrop">' +
       '  <div class="glass-strong modal-box modal-box-sm">' +
       '    <div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
-      '      <div><span class="badge badge-amarillo">Pasar a En Proceso</span><h3 style="font-size:18px;font-weight:800;margin-top:6px;">' + utils.escapeHtml(solicitud.code + " · " + solicitud.title) + "</h3></div>" +
+      '      <div><span class="badge badge-amarillo">' + (isPostpone ? "Posponer Entrega" : "Pasar a En Proceso") + '</span><h3 style="font-size:18px;font-weight:800;margin-top:6px;">' + utils.escapeHtml(solicitud.code + " · " + solicitud.title) + "</h3></div>" +
       '      <button type="button" id="mp-close" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
       "    </div>" +
       '    <form id="mp-form" style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">' +
-      '      <div><label class="field-label">Fecha y Hora de Entrega *</label><input id="mp-date" type="datetime-local" required class="input-glass" value="' + utils.toLocalDatetimeInput(solicitud.scheduled_delivery_at) + '" /></div>' +
-      '      <div><label class="field-label">Responsable Asignado *</label><input id="mp-resp" type="text" required class="input-glass" value="' + utils.escapeHtml(solicitud.assigned_responsible || defaultResponsible) + '" /></div>' +
+      '      <div class="alert alert-info" style="padding:9px 12px;">👤 <strong>Responsable (Gestor):</strong> ' + utils.escapeHtml(respName) + "</div>" +
+      '      <div><label class="field-label">' + (isPostpone ? "Nueva Fecha y Hora de Entrega *" : "Fecha y Hora de Entrega *") + '</label><input id="mp-date" type="datetime-local" required class="input-glass" value="' + utils.toLocalDatetimeInput(solicitud.scheduled_delivery_at) + '" /></div>' +
       '      <label class="alert alert-success" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">' +
       '        <span><span class="sara-dot" style="margin-right:6px;"></span><strong>Asistencia Sara Zelaya</strong></span>' +
       '        <input id="mp-sara" type="checkbox" ' + (solicitud.sara_zelaya_present ? "checked" : "") + ' style="width:18px;height:18px;" />' +
       "      </label>" +
-      '      <div class="alert alert-info">🔔 Al guardar se creará automáticamente el evento en el calendario móvil con <strong>alarma crítica 5 horas antes</strong>.</div>' +
+      '      <div class="alert alert-info">🔔 Al guardar se ' + (isPostpone ? "actualizará el evento como pospuesto en el calendario" : "creará automáticamente el evento en el calendario") + ' con <strong>alarma crítica 5 horas antes</strong>.</div>' +
       '      <div id="mp-err" class="alert alert-danger hidden"></div>' +
       '      <div style="display:flex;justify-content:flex-end;gap:8px;">' +
       '        <button type="button" id="mp-cancel" class="btn btn-soft">Cancelar</button>' +
-      '        <button type="submit" id="mp-save" class="btn btn-primary">Programar y Crear Evento</button>' +
+      '        <button type="submit" id="mp-save" class="btn btn-primary">' + (isPostpone ? "Guardar Nueva Fecha" : "Programar y Crear Evento") + "</button>" +
       "      </div>" +
       "    </form>" +
       "  </div>" +
@@ -2007,7 +2095,6 @@ window.SistemaNI.ui = (function () {
       saveBtn.disabled = true;
       onConfirm({
         scheduled_delivery_at: new Date(document.getElementById("mp-date").value).toISOString(),
-        assigned_responsible: document.getElementById("mp-resp").value.trim(),
         sara_zelaya_present: document.getElementById("mp-sara").checked
       })
         .then(close)
