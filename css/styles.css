@@ -503,6 +503,57 @@ button { cursor: pointer; border: none; background: none; }
 }
 
 .modal-box-sm { max-width: 460px; }
+.modal-box-wizard { max-width: 720px; }
+
+/* Minimalist step-by-step dot bar */
+.wizard-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0 4px;
+}
+.wizard-dots {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 420px;
+}
+.wizard-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+  padding: 0;
+}
+.wizard-dot.done {
+  background: #06b6d4;
+}
+.wizard-dot.active {
+  width: 18px;
+  height: 18px;
+  background: #06b6d4;
+  box-shadow: 0 0 0 5px rgba(6, 182, 212, 0.22);
+}
+.wizard-line {
+  flex: 1;
+  height: 2px;
+  background: #e2e8f0;
+  margin: 0 4px;
+  transition: background 0.2s ease;
+}
+.wizard-line.done { background: #06b6d4; }
+.wizard-step-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #0e7490;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
 
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }

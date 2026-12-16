@@ -1255,8 +1255,17 @@ window.SistemaNI.ui = (function () {
     var saraChoice = existing && existing.sara_zelaya_verified ? (existing.sara_zelaya_present ? "si" : "no") : "unset";
     var statusVal = existing ? existing.status : "recibida";
     var pii = (existing && existing.sensitive_payload) || {};
+    var currentStep = 1;
+    var totalSteps = 5;
 
-    // Valores numéricos: en blanco si es nuevo o 0 para evitar ceros molestos al escribir
+    var stepNames = [
+      "Tipo de Solicitud y Entrega",
+      "Quién Gestionó la Solicitud",
+      "Ubicación y Mapa GIS",
+      "Materiales, Alcance y Solicitante",
+      "Programación y Verificación Sara Zelaya"
+    ];
+
     function blankIfZero(n) { return n && n > 0 ? String(n) : ""; }
     var invItems = state.inventoryItems || [];
     var existingMatMap = {};
@@ -1276,7 +1285,7 @@ window.SistemaNI.ui = (function () {
 
     var dynamicMaterialsHtml =
       '<div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">' +
-      '  <div style="display:flex;justify-content:space-between;align-items:center;">' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
       '    <div class="field-label" style="margin:0;">Materiales y Existencias en Inventario</div>' +
       '    <span style="font-size:10.5px;color:#64748b;font-weight:700;">Se descuenta al pasar a En Proceso</span>' +
       "  </div>" +
@@ -1300,62 +1309,86 @@ window.SistemaNI.ui = (function () {
 
     modalRoot.innerHTML =
       '<div class="modal-backdrop" id="sol-backdrop">' +
-      '  <div class="glass-strong modal-box">' +
-      '    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:14px;border-bottom:1px solid rgba(148,163,184,0.25);">' +
+      '  <div class="glass-strong modal-box modal-box-wizard">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:10px;border-bottom:1px solid rgba(148,163,184,0.25);">' +
       "      <div>" +
       '        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-      '          <span class="badge badge-sky">' + (effectiveTipo === "comunidad" ? "GESTIÓN DE COMUNIDAD" : "GESTIÓN DE FAMILIA") + "</span>" +
+      '          <span class="badge badge-sky">' + (effectiveTipo === "comunidad" ? "SOLICITUD DE COMUNIDAD" : "SOLICITUD DE FAMILIA") + "</span>" +
       (existing ? '<span class="badge badge-dark">' + utils.escapeHtml(existing.code) + "</span>" : "") +
       '          <span id="sol-sara-pill" class="badge badge-sara ' + (saraChoice === "si" ? "" : "hidden") + '"><span class="sara-dot"></span>Sara Zelaya</span>' +
       "        </div>" +
-      '        <h2 style="font-size:20px;font-weight:800;margin-top:8px;">' + (existing ? "Editar Solicitud " + utils.escapeHtml(existing.code) : "Nueva Solicitud · " + (effectiveTipo === "comunidad" ? "Comunidad" : "Familia")) + "</h2>" +
+      '        <h2 style="font-size:19px;font-weight:800;margin-top:6px;">' + (existing ? "Editar Solicitud " + utils.escapeHtml(existing.code) : "Registro Formal · " + (effectiveTipo === "comunidad" ? "Comunidad" : "Familia")) + "</h2>" +
       "      </div>" +
       '      <button type="button" id="sol-close-x" class="btn btn-soft" style="padding:8px 12px;">✕</button>' +
       "    </div>" +
-      '    <form id="sol-form" style="margin-top:16px;display:flex;flex-direction:column;gap:14px;">' +
-      '      <div id="sol-risk-alerts" style="display:flex;flex-direction:column;gap:10px;"></div>' +
-      '      <div class="grid-2">' +
-      '        <div style="display:flex;flex-direction:column;gap:12px;">' +
-      // Origen: Estructura vs Consejo
-      '          <div class="sub-card">' +
-      '            <div class="field-label">Tipo de Solicitud / Entrega *</div>' +
-      '            <div class="grid-2">' +
-      '              <button type="button" id="orig-est" class="btn ' + (originType === "estructura" ? "btn-primary" : "btn-soft") + '">Estructura</button>' +
-      '              <button type="button" id="orig-con" class="btn ' + (originType === "consejo" ? "btn-primary" : "btn-soft") + '">Consejo</button>' +
-      "            </div>" +
-      "          </div>" +
-      // Quién gestionó la solicitud
-      '          <div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
-      '            <div class="field-label">¿Quién gestionó la solicitud? *</div>' +
-      '            <div class="grid-2">' +
-      '              <button type="button" id="gest-est-btn" class="btn ' + (gestorTipo === "estructura" ? "btn-primary" : "btn-soft") + '">Miembro de Estructura</button>' +
-      '              <button type="button" id="gest-ext-btn" class="btn ' + (gestorTipo === "externo" ? "btn-primary" : "btn-soft") + '">Persona Externa</button>' +
-      "            </div>" +
-      '            <div id="gest-est-wrap" class="' + (gestorTipo === "estructura" ? "" : "hidden") + '">' +
-      '              <label class="field-label">Integrante de Estructura</label>' +
-      '              <select id="gest-est-sel" class="input-glass">' +
+      '    <div class="wizard-bar">' +
+      '      <div id="wiz-dots" class="wizard-dots"></div>' +
+      '      <div id="wiz-step-label" class="wizard-step-label"></div>' +
+      "    </div>" +
+      '    <form id="sol-form" style="margin-top:10px;display:flex;flex-direction:column;gap:14px;">' +
+      // PASO 1: Tipo de Solicitud / Entrega
+      '      <div data-wiz-pane="1" class="sub-card" style="display:flex;flex-direction:column;gap:12px;">' +
+      '        <div class="field-label">1. Selecciona el Origen de la Solicitud / Entrega *</div>' +
+      '        <p style="font-size:12px;color:#64748b;margin-top:-6px;">Indica si esta gestión proviene de Estructura o del Consejo.</p>' +
+      '        <div class="grid-2">' +
+      '          <button type="button" id="orig-est" class="btn ' + (originType === "estructura" ? "btn-primary" : "btn-soft") + '" style="padding:16px;">Estructura</button>' +
+      '          <button type="button" id="orig-con" class="btn ' + (originType === "consejo" ? "btn-primary" : "btn-soft") + '" style="padding:16px;">Consejo</button>' +
+      "        </div>" +
+      "      </div>" +
+      // PASO 2: Quién gestionó la solicitud
+      '      <div data-wiz-pane="2" class="sub-card hidden" style="display:flex;flex-direction:column;gap:12px;">' +
+      '        <div class="field-label">2. ¿Quién gestionó la solicitud? *</div>' +
+      '        <div class="grid-2">' +
+      '          <button type="button" id="gest-est-btn" class="btn ' + (gestorTipo === "estructura" ? "btn-primary" : "btn-soft") + '">Miembro de Estructura</button>' +
+      '          <button type="button" id="gest-ext-btn" class="btn ' + (gestorTipo === "externo" ? "btn-primary" : "btn-soft") + '">Miembro Externo</button>' +
+      "        </div>" +
+      '        <div id="gest-est-wrap" class="' + (gestorTipo === "estructura" ? "" : "hidden") + '">' +
+      '          <label class="field-label">Integrante de Estructura</label>' +
+      '          <select id="gest-est-sel" class="input-glass">' +
       estructura.map(function (m) {
         return '<option value="' + m.id + '" ' + (m.id === gestorEstId ? "selected" : "") + ">" + utils.escapeHtml(m.full_name + " — " + m.cargo) + "</option>";
       }).join("") +
-      '                <option value="__manual__">Escribir nombre manualmente...</option>' +
-      "              </select>" +
-      '              <input id="gest-est-manual" type="text" class="input-glass ' + (estructura.length && gestorEstId !== "__manual__" ? "hidden" : "") + '" style="margin-top:8px;" placeholder="Nombre completo del gestor de estructura" value="' + utils.escapeHtml(existing && existing.gestor_nombre ? existing.gestor_nombre : "") + '" />' +
-      "            </div>" +
-      '            <div id="gest-ext-wrap" class="' + (gestorTipo === "externo" ? "" : "hidden") + '" style="display:flex;flex-direction:column;gap:8px;">' +
-      '              <input id="gest-ext-name" type="text" class="input-glass" placeholder="Nombre completo de la persona externa *" value="' + utils.escapeHtml(gestorTipo === "externo" && existing ? existing.gestor_nombre : "") + '" />' +
-      '              <input id="gest-ext-phone" type="text" class="input-glass" placeholder="Número de contacto *" value="' + utils.escapeHtml(pii.gestor_contacto || pii.beneficiary_phone || "") + '" />' +
-      "            </div>" +
-      "          </div>" +
-      '          <div><label class="field-label">' + (effectiveTipo === "comunidad" ? "Nombre de la Comunidad / Proyecto *" : "Referencia Familiar / Alias *") + '</label><input id="sol-title" type="text" required class="input-glass" value="' + utils.escapeHtml(existing ? existing.title : "") + '" placeholder="' + (effectiveTipo === "comunidad" ? "Ej. ADESCO Cantón Cerro Verde" : "Ej. Familia Hernández Mejía") + '" /></div>' +
-      // Buscador completo de colonias/barrios/cantones + escritura manual
-      '          <div class="combo-wrap">' +
-      '            <label class="field-label">Colonia, Barrio, Cantón o Caserío (Buscador o manual) *</label>' +
-      '            <input id="sol-colonia" type="text" required autocomplete="off" class="input-glass" placeholder="Busca barrio, colonia o cantón (o escribe uno nuevo)..." value="' + utils.escapeHtml(currentColonia) + '" />' +
-      '            <div id="sol-colonia-list" class="combo-list hidden"></div>' +
-      "          </div>" +
+      '            <option value="__manual__">Escribir nombre manualmente...</option>' +
+      "          </select>" +
+      '          <input id="gest-est-manual" type="text" class="input-glass ' + (estructura.length && gestorEstId !== "__manual__" ? "hidden" : "") + '" style="margin-top:8px;" placeholder="Nombre completo del miembro de estructura" value="' + utils.escapeHtml(existing && existing.gestor_nombre ? existing.gestor_nombre : "") + '" />' +
+      "        </div>" +
+      '        <div id="gest-ext-wrap" class="' + (gestorTipo === "externo" ? "" : "hidden") + '" style="display:flex;flex-direction:column;gap:8px;">' +
+      '          <input id="gest-ext-name" type="text" class="input-glass" placeholder="Nombre completo del miembro externo *" value="' + utils.escapeHtml(gestorTipo === "externo" && existing ? existing.gestor_nombre : "") + '" />' +
+      '          <input id="gest-ext-phone" type="text" class="input-glass" placeholder="Número de contacto *" value="' + utils.escapeHtml(pii.gestor_contacto || "") + '" />' +
+      "        </div>" +
+      "      </div>" +
+      // PASO 3: Ubicación (Colonia/Barrio/Cantón) + Mapa GIS
+      '      <div data-wiz-pane="3" class="hidden" style="display:flex;flex-direction:column;gap:12px;">' +
+      '        <div id="sol-risk-alerts" style="display:flex;flex-direction:column;gap:8px;"></div>' +
       (effectiveTipo === "comunidad"
-        ? dynamicMaterialsHtml +
-          '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
+        ? '<div><label class="field-label">Nombre de la Comunidad / Proyecto *</label><input id="sol-title" type="text" class="input-glass" value="' + utils.escapeHtml(existing ? existing.title : "") + '" placeholder="Ej. ADESCO Cantón Cerro Verde" /></div>'
+        : "") +
+      '        <div class="combo-wrap">' +
+      '          <label class="field-label">3. Colonia, Barrio, Cantón o Caserío (Buscador o manual) *</label>' +
+      '          <input id="sol-colonia" type="text" autocomplete="off" class="input-glass" placeholder="Busca barrio, colonia o cantón (o escribe uno nuevo)..." value="' + utils.escapeHtml(currentColonia) + '" />' +
+      '          <div id="sol-colonia-list" class="combo-list hidden"></div>' +
+      "        </div>" +
+      '        <div id="sol-map-card" class="sub-card map-picker-card">' +
+      '          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">' +
+      '            <span class="field-label" style="margin:0;">📍 Geolocalización y Radio de Alcance</span>' +
+      '            <div style="display:flex;align-items:center;gap:6px;">' +
+      '              <span id="sol-rad-label" class="badge badge-sky">Radio: ' + currentRadius + " m</span>" +
+      '              <button type="button" id="sol-expand-map" class="btn btn-cyan" style="padding:5px 10px;font-size:11px;">⤢ Ampliar Mapa</button>' +
+      "            </div>" +
+      "          </div>" +
+      '          <div id="sol-picker-map" class="map-box"></div>' +
+      '          <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;color:#64748b;margin:8px 0 4px;">' +
+      "            <span>Haz clic en el mapa para fijar el punto exacto</span>" +
+      '            <span id="sol-coords">' + currentLat.toFixed(5) + ", " + currentLng.toFixed(5) + "</span>" +
+      "          </div>" +
+      '          <input id="sol-radius" type="range" min="50" max="2000" step="25" value="' + currentRadius + '" style="width:100%;" />' +
+      "        </div>" +
+      "      </div>" +
+      // PASO 4: Materiales, Alcance / Conteo y Datos del Beneficiario
+      '      <div data-wiz-pane="4" class="hidden" style="display:flex;flex-direction:column;gap:12px;">' +
+      dynamicMaterialsHtml +
+      (effectiveTipo === "comunidad"
+        ? '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
           '  <div class="field-label">Alcance Comunitario y Centro de Votación</div>' +
           '  <div class="grid-2">' +
           '    <div><label class="field-label">Hogares beneficiados</label><input id="sol-hogares" type="text" inputmode="numeric" placeholder="10" class="input-glass" value="' + (existing ? existing.households_count : "") + '" /></div>' +
@@ -1371,63 +1404,44 @@ window.SistemaNI.ui = (function () {
           "  </div>" +
           '  <input id="sol-vc-name" type="text" class="input-glass ' + (isVoting ? "" : "hidden") + '" placeholder="Especificar Centro de Votación beneficiado *" value="' + utils.escapeHtml(existing && existing.voting_center_name ? existing.voting_center_name : "") + '" />' +
           "</div>"
-        : dynamicMaterialsHtml +
-          '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
-          '  <div class="field-label">Conteo Familiar y Proyección de Votos</div>' +
-          '  <div class="grid-2">' +
-          '    <div><label class="field-label">Total miembros hogar</label><input id="sol-fam-total" type="text" inputmode="numeric" placeholder="4" class="input-glass" value="' + (existing ? existing.family_members_total : "") + '" /></div>' +
-          '    <div><label class="field-label">Mayores de edad (Votos)</label><input id="sol-fam-votos" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.adult_voters_count) : "") + '" /></div>' +
-          "  </div>" +
-          '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>🗳️ Conteo de votos mayores de edad:</span><strong id="sol-auto-votos" style="font-size:16px;">' + (existing ? existing.adult_voters_count : 0) + " votos</strong></div>" +
+        : '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
+          '  <div class="field-label">Conteo Electoral Familiar</div>' +
+          '  <div><label class="field-label">Miembros mayores de edad (Conteo de votos) *</label><input id="sol-fam-votos" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.adult_voters_count) : "") + '" /></div>' +
+          '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>🗳️ Votos mayores de edad:</span><strong id="sol-auto-votos" style="font-size:16px;">' + (existing ? existing.adult_voters_count : 0) + " votos</strong></div>" +
           "</div>") +
-      '          <div class="alert alert-success">' +
-      '            <div class="field-label" style="color:#065f46;">Verificación Obligatoria · Sara Zelaya *</div>' +
-      '            <p style="font-size:11px;margin-bottom:8px;">Confirma si Sara Zelaya asistirá o participa en esta entrega.</p>' +
-      '            <div class="grid-2">' +
-      '              <button type="button" id="sara-si" class="btn ' + (saraChoice === "si" ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Sí · Sara Zelaya</button>' +
-      '              <button type="button" id="sara-no" class="btn ' + (saraChoice === "no" ? "btn-primary" : "btn-soft") + '">No asiste</button>' +
-      "            </div>" +
+      '        <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">' +
+      '          <div class="field-label">Datos del Beneficiario / Solicitante</div>' +
+      '          <div class="grid-2">' +
+      '            <div><label class="field-label">Nombre del Beneficiario ' + (effectiveTipo === "familia" ? "*" : "") + '</label><input id="pii-name" type="text" class="input-glass" placeholder="Nombre completo del solicitante" value="' + utils.escapeHtml(pii.beneficiary_full_name || (effectiveTipo === "familia" && existing ? existing.title : "")) + '" /></div>' +
+      '            <div><label class="field-label">Teléfono del Solicitante</label><input id="pii-phone" type="text" class="input-glass" placeholder="7000-0000" value="' + utils.escapeHtml(pii.beneficiary_phone || "") + '" /></div>' +
       "          </div>" +
-      '          <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">' +
-      '            <div class="field-label">Datos de Gestión y Referencia de Campo</div>' +
-      '            <div class="grid-2">' +
-      '              <input id="pii-name" type="text" class="input-glass" placeholder="Beneficiario / referente en sitio" value="' + utils.escapeHtml(pii.beneficiary_full_name || "") + '" />' +
-      '              <input id="pii-phone" type="text" class="input-glass" placeholder="Teléfono de referencia" value="' + utils.escapeHtml(pii.beneficiary_phone || "") + '" />' +
-      "            </div>" +
-      '            <input id="pii-addr" type="text" class="input-glass" placeholder="Dirección exacta / punto de referencia" value="' + utils.escapeHtml(pii.exact_address || "") + '" />' +
-      '            <textarea id="pii-notes" rows="2" class="input-glass" placeholder="Observaciones del acta / seguimiento...">' + utils.escapeHtml(pii.notes || "") + "</textarea>" +
-      "          </div>" +
+      '          <div><label class="field-label">Observaciones del Acta (opcional)</label><textarea id="pii-notes" rows="2" class="input-glass" placeholder="Notas u observaciones del acta...">' + utils.escapeHtml(pii.notes || "") + "</textarea></div>" +
       "        </div>" +
-      '        <div style="display:flex;flex-direction:column;gap:12px;">' +
-      '          <div id="sol-map-card" class="sub-card map-picker-card">' +
-      '            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">' +
-      '              <span class="field-label" style="margin:0;">📍 Geolocalización y Radio de Alcance</span>' +
-      '              <div style="display:flex;align-items:center;gap:6px;">' +
-      '                <span id="sol-rad-label" class="badge badge-sky">Radio: ' + currentRadius + " m</span>" +
-      '                <button type="button" id="sol-expand-map" class="btn btn-cyan" style="padding:5px 10px;font-size:11px;">⤢ Ampliar Mapa</button>' +
-      "              </div>" +
-      "            </div>" +
-      '            <div id="sol-picker-map" class="map-box"></div>' +
-      '            <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;color:#64748b;margin:8px 0 4px;">' +
-      "              <span>Haz clic en el mapa para fijar el punto exacto (usa +/- o dedos para zoom)</span>" +
-      '              <span id="sol-coords">' + currentLat.toFixed(5) + ", " + currentLng.toFixed(5) + "</span>" +
-      "            </div>" +
-      '            <input id="sol-radius" type="range" min="50" max="2000" step="25" value="' + currentRadius + '" style="width:100%;" />' +
-      "          </div>" +
-      '          <div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
-      '            <div class="field-label">Estado y Programación de Entrega</div>' +
-      '            <div class="grid-3">' +
+      "      </div>" +
+      // PASO 5: Programación, Verificación Obligatoria Sara Zelaya y Guardar
+      '      <div data-wiz-pane="5" class="hidden" style="display:flex;flex-direction:column;gap:12px;">' +
+      '        <div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
+      '          <div class="field-label">5. Estado y Programación de Entrega</div>' +
+      '          <div class="grid-3">' +
       ["recibida", "en_proceso", "entregada"]
         .map(function (st) {
           return '<button type="button" data-sol-st="' + st + '" class="btn ' + (statusVal === st ? "btn-primary" : "btn-soft") + '">' + st.replace("_", " ").toUpperCase() + "</button>";
         })
         .join("") +
-      "            </div>" +
-      '            <div class="grid-2">' +
-      '              <div><label class="field-label">Fecha entrega (alarma 5h antes)</label><input id="sol-sched" type="datetime-local" class="input-glass" value="' + (existing && existing.scheduled_delivery_at ? utils.toLocalDatetimeInput(existing.scheduled_delivery_at) : "") + '" /></div>' +
-      '              <div><label class="field-label">Responsable</label><input id="sol-resp" type="text" class="input-glass" placeholder="Nombre del responsable" value="' + utils.escapeHtml(existing && existing.assigned_responsible ? existing.assigned_responsible : "") + '" /></div>' +
-      "            </div>" +
       "          </div>" +
+      '          <div class="grid-2">' +
+      '            <div><label class="field-label">Fecha entrega (alarma 5h antes)</label><input id="sol-sched" type="datetime-local" class="input-glass" value="' + (existing && existing.scheduled_delivery_at ? utils.toLocalDatetimeInput(existing.scheduled_delivery_at) : "") + '" /></div>' +
+      '            <div><label class="field-label">Responsable</label><input id="sol-resp" type="text" class="input-glass" placeholder="Nombre del responsable" value="' + utils.escapeHtml(existing && existing.assigned_responsible ? existing.assigned_responsible : "") + '" /></div>' +
+      "          </div>" +
+      "        </div>" +
+      '        <div class="alert alert-success">' +
+      '          <div class="field-label" style="color:#065f46;">Verificación Obligatoria · Sara Zelaya *</div>' +
+      '          <p style="font-size:11px;margin-bottom:8px;">Confirma si Sara Zelaya asistirá o participa en esta entrega antes de finalizar.</p>' +
+      '          <div class="grid-2">' +
+      '            <button type="button" id="sara-si" class="btn ' + (saraChoice === "si" ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Sí · Sara Zelaya</button>' +
+      '            <button type="button" id="sara-no" class="btn ' + (saraChoice === "no" ? "btn-primary" : "btn-soft") + '">No asiste</button>' +
+      "          </div>" +
+      "        </div>" +
       (existing
         ? '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
           '  <div class="field-label">📷 Anexos Antes / Después (WebP Optimizado)</div>' +
@@ -1438,19 +1452,20 @@ window.SistemaNI.ui = (function () {
           '  <div id="sol-comp-info" class="hidden alert alert-success" style="padding:8px 10px;"></div>' +
           '  <div id="sol-anexos-grid" class="grid-3"></div>' +
           "</div>"
-        : '<div class="alert alert-info">Podrás adjuntar fotografías optimizadas (Antes / Después) inmediatamente después de guardar la ficha inicial.</div>') +
-      "        </div>" +
+        : "") +
       "      </div>" +
       '      <div id="sol-form-error" class="alert alert-danger hidden"></div>' +
       '      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding-top:12px;border-top:1px solid rgba(148,163,184,0.25);">' +
-      "        <div>" +
+      '        <div style="display:flex;gap:8px;align-items:center;">' +
+      '          <button type="button" id="wiz-prev" class="btn btn-soft hidden">← Anterior</button>' +
       (existing && state.profile.role === "superadmin"
-        ? '<button type="button" id="sol-delete-btn" class="btn btn-danger-soft">🗑 Eliminar (Superadmin)</button>'
+        ? '<button type="button" id="sol-delete-btn" class="btn btn-danger-soft">🗑 Eliminar</button>'
         : "") +
       "        </div>" +
       '        <div style="display:flex;gap:8px;">' +
       '          <button type="button" id="sol-cancel-btn" class="btn btn-soft">Cancelar</button>' +
-      '          <button type="submit" id="sol-save-btn" class="btn btn-primary">' + (existing ? "Guardar Cambios" : "Guardar Solicitud") + "</button>" +
+      '          <button type="button" id="wiz-next" class="btn btn-primary">Siguiente →</button>' +
+      '          <button type="submit" id="sol-save-btn" class="btn btn-emerald hidden">' + (existing ? "Guardar Cambios" : "Guardar Solicitud") + "</button>" +
       "        </div>" +
       "      </div>" +
       "    </form>" +
@@ -1465,6 +1480,108 @@ window.SistemaNI.ui = (function () {
     document.getElementById("sol-close-x").addEventListener("click", closeModal);
     document.getElementById("sol-cancel-btn").addEventListener("click", closeModal);
 
+    var errBox = document.getElementById("sol-form-error");
+    function showStepErr(msg) {
+      errBox.textContent = msg;
+      errBox.classList.remove("hidden");
+    }
+    function clearStepErr() {
+      errBox.classList.add("hidden");
+    }
+
+    function validateStep(step) {
+      clearStepErr();
+      if (step === 2) {
+        if (gestorTipo === "estructura") {
+          var gName = gestSel.value && gestSel.value !== "__manual__"
+            ? (estructura.find(function (m) { return m.id === gestSel.value; }) || {}).full_name
+            : document.getElementById("gest-est-manual").value.trim();
+          if (!gName) {
+            showStepErr("Selecciona o escribe el nombre del miembro de Estructura que gestionó.");
+            return false;
+          }
+        } else {
+          if (!document.getElementById("gest-ext-name").value.trim() || !document.getElementById("gest-ext-phone").value.trim()) {
+            showStepErr("Para miembro externo debes ingresar nombre completo y número de contacto.");
+            return false;
+          }
+        }
+      }
+      if (step === 3) {
+        if (effectiveTipo === "comunidad" && !document.getElementById("sol-title").value.trim()) {
+          showStepErr("Ingresa el nombre de la Comunidad / Proyecto.");
+          return false;
+        }
+        if (!document.getElementById("sol-colonia").value.trim()) {
+          showStepErr("Selecciona o escribe la colonia, barrio o cantón.");
+          return false;
+        }
+      }
+      if (step === 4) {
+        if (effectiveTipo === "comunidad" && isVoting && !document.getElementById("sol-vc-name").value.trim()) {
+          showStepErr("Especifica cuál Centro de Votación se beneficia.");
+          return false;
+        }
+        if (effectiveTipo === "familia" && !document.getElementById("pii-name").value.trim()) {
+          showStepErr("Ingresa el nombre del beneficiario / solicitante.");
+          return false;
+        }
+      }
+      return true;
+    }
+
+    function renderWizardStep() {
+      var dotsHtml = "";
+      for (var i = 1; i <= totalSteps; i++) {
+        var cls = i < currentStep ? "done" : i === currentStep ? "active" : "";
+        dotsHtml += '<button type="button" data-jump-step="' + i + '" class="wizard-dot ' + cls + '" title="Paso ' + i + '"></button>';
+        if (i < totalSteps) {
+          dotsHtml += '<div class="wizard-line ' + (i < currentStep ? "done" : "") + '"></div>';
+        }
+      }
+      document.getElementById("wiz-dots").innerHTML = dotsHtml;
+      document.getElementById("wiz-step-label").textContent = "Paso " + currentStep + " de " + totalSteps + " · " + stepNames[currentStep - 1];
+
+      modalRoot.querySelectorAll("[data-wiz-pane]").forEach(function (pane) {
+        var s = Number(pane.getAttribute("data-wiz-pane"));
+        pane.classList.toggle("hidden", s !== currentStep);
+      });
+
+      document.getElementById("wiz-prev").classList.toggle("hidden", currentStep === 1);
+      document.getElementById("wiz-next").classList.toggle("hidden", currentStep === totalSteps);
+      document.getElementById("sol-save-btn").classList.toggle("hidden", currentStep !== totalSteps);
+
+      if (currentStep === 3) {
+        gis.invalidatePicker();
+      }
+
+      modalRoot.querySelectorAll("[data-jump-step]").forEach(function (dot) {
+        dot.addEventListener("click", function () {
+          var target = Number(dot.getAttribute("data-jump-step"));
+          if (target < currentStep || existing || validateStep(currentStep)) {
+            currentStep = target;
+            renderWizardStep();
+          }
+        });
+      });
+    }
+
+    document.getElementById("wiz-prev").addEventListener("click", function () {
+      clearStepErr();
+      if (currentStep > 1) {
+        currentStep -= 1;
+        renderWizardStep();
+      }
+    });
+
+    document.getElementById("wiz-next").addEventListener("click", function () {
+      if (!validateStep(currentStep)) return;
+      if (currentStep < totalSteps) {
+        currentStep += 1;
+        renderWizardStep();
+      }
+    });
+
     var expandBtn = document.getElementById("sol-expand-map");
     var mapCard = document.getElementById("sol-map-card");
     expandBtn.addEventListener("click", function () {
@@ -1474,7 +1591,7 @@ window.SistemaNI.ui = (function () {
     });
 
     // Clean numeric inputs (no leading zeros)
-    ["sol-hogares", "sol-pers-hogar", "sol-fam-total", "sol-fam-votos"].forEach(function (id) {
+    ["sol-hogares", "sol-pers-hogar", "sol-fam-votos"].forEach(function (id) {
       utils.bindCleanNumeric(document.getElementById(id));
     });
     modalRoot.querySelectorAll("[data-mat-item-id]").forEach(function (el) {
@@ -1493,7 +1610,7 @@ window.SistemaNI.ui = (function () {
       document.getElementById("orig-con").className = "btn btn-primary";
     });
 
-    // Gestor Estructura vs Persona Externa
+    // Gestor Estructura vs Miembro Externo
     document.getElementById("gest-est-btn").addEventListener("click", function () {
       gestorTipo = "estructura";
       document.getElementById("gest-est-btn").className = "btn btn-primary";
@@ -1660,15 +1777,11 @@ window.SistemaNI.ui = (function () {
         vcn.value = "";
       });
     } else {
-      var ft = document.getElementById("sol-fam-total");
       var fv = document.getElementById("sol-fam-votos");
-      function syncVotes() {
-        var total = Math.max(1, Number(ft.value) || 1);
-        var votos = Math.min(total, Math.max(0, Number(fv.value) || 0));
+      fv.addEventListener("input", function () {
+        var votos = Math.max(0, Number(fv.value) || 0);
         document.getElementById("sol-auto-votos").textContent = votos + " votos";
-      }
-      ft.addEventListener("input", syncVotes);
-      fv.addEventListener("input", syncVotes);
+      });
     }
 
     document.getElementById("sara-si").addEventListener("click", function () {
@@ -1731,9 +1844,7 @@ window.SistemaNI.ui = (function () {
               loadExistingAnexos();
             })
             .catch(function (err) {
-              var errBox = document.getElementById("sol-form-error");
-              errBox.classList.remove("hidden");
-              errBox.textContent = err.message;
+              showStepErr(err.message);
             });
         });
       });
@@ -1750,10 +1861,13 @@ window.SistemaNI.ui = (function () {
       }
     }
 
+    renderWizardStep();
+
     document.getElementById("sol-form").addEventListener("submit", function (e) {
       e.preventDefault();
-      var errBox = document.getElementById("sol-form-error");
-      errBox.classList.add("hidden");
+      clearStepErr();
+
+      if (!validateStep(2) || !validateStep(3) || !validateStep(4)) return;
 
       var gNombre = "";
       var gEstId = "";
@@ -1766,36 +1880,19 @@ window.SistemaNI.ui = (function () {
         } else {
           gNombre = document.getElementById("gest-est-manual").value.trim();
         }
-        if (!gNombre) {
-          errBox.textContent = "Selecciona o escribe el nombre del integrante de Estructura que gestionó.";
-          errBox.classList.remove("hidden");
-          return;
-        }
       } else {
         gNombre = document.getElementById("gest-ext-name").value.trim();
         gContacto = document.getElementById("gest-ext-phone").value.trim();
-        if (!gNombre || !gContacto) {
-          errBox.textContent = "Para persona externa debes ingresar nombre completo y número de contacto.";
-          errBox.classList.remove("hidden");
-          return;
-        }
       }
 
       if (saraChoice === "unset") {
-        errBox.textContent = "Debes completar el campo obligatorio de verificación de Sara Zelaya (Sí o No).";
-        errBox.classList.remove("hidden");
-        return;
-      }
-      if (effectiveTipo === "comunidad" && isVoting && !document.getElementById("sol-vc-name").value.trim()) {
-        errBox.textContent = "Especifica cuál Centro de Votación se beneficia.";
-        errBox.classList.remove("hidden");
+        showStepErr("Debes completar la verificación obligatoria de Sara Zelaya (Sí o No).");
         return;
       }
       var schedVal = document.getElementById("sol-sched").value;
       var respVal = document.getElementById("sol-resp").value.trim();
       if (statusVal === "en_proceso" && (!schedVal || !respVal)) {
-        errBox.textContent = "Para estado 'En Proceso' debes asignar fecha/hora de entrega y responsable.";
-        errBox.classList.remove("hidden");
+        showStepErr("Para estado 'En Proceso' debes asignar fecha/hora de entrega y responsable.");
         return;
       }
 
@@ -1805,6 +1902,9 @@ window.SistemaNI.ui = (function () {
 
       var coloniaFinal = colInput.value.trim();
       var vcFinal = effectiveTipo === "comunidad" && isVoting ? document.getElementById("sol-vc-name").value.trim() : "";
+      var benefName = document.getElementById("pii-name").value.trim();
+      var benefPhone = document.getElementById("pii-phone").value.trim();
+      var finalTitle = effectiveTipo === "comunidad" ? document.getElementById("sol-title").value.trim() : benefName;
 
       var materialsList = [];
       var matCem = 0;
@@ -1821,6 +1921,8 @@ window.SistemaNI.ui = (function () {
         }
       });
 
+      var famVotos = effectiveTipo === "familia" ? Math.max(0, Number(document.getElementById("sol-fam-votos").value) || 0) : 0;
+
       var payload = {
         tipo: effectiveTipo,
         origin_type: originType,
@@ -1829,7 +1931,7 @@ window.SistemaNI.ui = (function () {
         gestor_nombre: gNombre,
         gestor_contacto: gContacto,
         status: statusVal,
-        title: document.getElementById("sol-title").value.trim(),
+        title: finalTitle,
         colonia_canton: coloniaFinal,
         lat: currentLat,
         lng: currentLng,
@@ -1846,16 +1948,16 @@ window.SistemaNI.ui = (function () {
         benefited_people_count:
           effectiveTipo === "comunidad"
             ? Number(document.getElementById("sol-auto-benef").textContent) || 0
-            : Math.max(1, Number(document.getElementById("sol-fam-total").value) || 1),
-        family_members_total: effectiveTipo === "familia" ? Math.max(1, Number(document.getElementById("sol-fam-total").value) || 1) : 1,
-        adult_voters_count: effectiveTipo === "familia" ? Math.max(0, Number(document.getElementById("sol-fam-votos").value) || 0) : 0,
+            : Math.max(1, famVotos),
+        family_members_total: effectiveTipo === "familia" ? Math.max(1, famVotos) : 1,
+        adult_voters_count: famVotos,
         sara_zelaya_verified: true,
         sara_zelaya_present: saraChoice === "si",
         scheduled_delivery_at: schedVal ? new Date(schedVal).toISOString() : null,
         assigned_responsible: respVal || null,
-        beneficiary_full_name: document.getElementById("pii-name").value.trim() || gNombre,
-        beneficiary_phone: document.getElementById("pii-phone").value.trim() || gContacto,
-        exact_address: document.getElementById("pii-addr").value.trim(),
+        beneficiary_full_name: benefName || gNombre,
+        beneficiary_phone: benefPhone || gContacto,
+        exact_address: "",
         notes: document.getElementById("pii-notes").value.trim()
       };
 
@@ -1869,8 +1971,7 @@ window.SistemaNI.ui = (function () {
           onSaved();
         })
         .catch(function (err) {
-          errBox.textContent = err.message;
-          errBox.classList.remove("hidden");
+          showStepErr(err.message);
           saveBtn.disabled = false;
           saveBtn.textContent = existing ? "Guardar Cambios" : "Guardar Solicitud";
         });
