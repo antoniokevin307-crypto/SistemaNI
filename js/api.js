@@ -364,7 +364,7 @@ window.SistemaNI.api = (function () {
                 if (res.ok && res.text) return { configured: true, text: res.text };
                 return { configured: true, text: null, error: res.error || "No se recibió respuesta de Gemini" };
               }
-              if (attempts >= 18) {
+              if (attempts >= 24) {
                 return { configured: true, text: null, error: "Tiempo de espera agotado consultando Gemini" };
               }
               return poll();

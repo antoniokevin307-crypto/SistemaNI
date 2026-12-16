@@ -1202,9 +1202,81 @@ window.SistemaNI.ui = (function () {
     ];
 
     var stockBadge = (state.inventoryItems || [])
-      .slice(0, 5)
-      .map(function (it) { return it.name + ": " + it.stock + " " + it.unit; })
+      .slice(0, 6)
+      .map(function (it) {
+        var qty = it.stock_current != null ? it.stock_current : 0;
+        return it.name + ": " + qty + " " + it.unit;
+      })
       .join(" · ");
+
+    var activeCalCount = (state.calendarEvents || []).filter(function (ev) {
+      return ev.sync_status !== "cancelado";
+    }).length;
+
+    function formatAiInline(rawLine) {
+      var safe = utils.escapeHtml(rawLine);
+      safe = safe.replace(/`([^`]+)`/g, '<span class="ai-code">$1</span>');
+      safe = safe.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      safe = safe.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+      // Remove any leftover standalone markdown asterisks
+      safe = safe.replace(/\*/g, "");
+      return safe;
+    }
+
+    function formatAiMessageHtml(text) {
+      var lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+      var blocks = [];
+      var listItems = [];
+      var listTag = null;
+
+      function flushList() {
+        if (listItems.length) {
+          blocks.push("<" + listTag + ' class="ai-list">' + listItems.join("") + "</" + listTag + ">");
+          listItems = [];
+          listTag = null;
+        }
+      }
+
+      lines.forEach(function (raw) {
+        var line = raw.trim();
+        if (!line) {
+          flushList();
+          return;
+        }
+        // Strip markdown headings (#, ##, ###...)
+        var headingMatch = line.match(/^#{1,6}\s*(.+)$/);
+        if (headingMatch) {
+          flushList();
+          blocks.push('<div class="ai-heading">' + formatAiInline(headingMatch[1]) + "</div>");
+          return;
+        }
+        // Bullet list (-, *, •)
+        var bulletMatch = line.match(/^(?:[-*•])\s+(.+)$/);
+        if (bulletMatch) {
+          if (listTag !== "ul") { flushList(); listTag = "ul"; }
+          listItems.push("<li>" + formatAiInline(bulletMatch[1]) + "</li>");
+          return;
+        }
+        // Ordered list (1., 2.)
+        var olMatch = line.match(/^\d+[.)]\s+(.+)$/);
+        if (olMatch) {
+          if (listTag !== "ol") { flushList(); listTag = "ol"; }
+          listItems.push("<li>" + formatAiInline(olMatch[1]) + "</li>");
+          return;
+        }
+        flushList();
+        // Standalone bold section line without trailing prose
+        if (/^\*\*[^*]+\*\*:?$/.test(line) || /^([A-ZÁÉÍÓÚÑ0-9][^.:]{2,50}):$/.test(line)) {
+          var cleanTitle = line.replace(/^\*\*|\*\*$/g, "").replace(/^#+\s*/, "");
+          blocks.push('<div class="ai-heading">' + formatAiInline(cleanTitle) + "</div>");
+        } else {
+          blocks.push("<p>" + formatAiInline(line.replace(/^#+\s*/, "")) + "</p>");
+        }
+      });
+
+      flushList();
+      return '<div class="ai-rich">' + blocks.join("") + "</div>";
+    }
 
     container.innerHTML =
       '<div class="glass panel">' +
@@ -1220,7 +1292,7 @@ window.SistemaNI.ui = (function () {
       '  <div class="alert alert-info" style="margin-top:12px;font-size:11.5px;">' +
       "    <strong>Contexto en vivo conectado:</strong> " +
       state.solicitudes.length + " solicitudes · " +
-      (state.calendarEvents || []).length + " eventos de calendario · " +
+      activeCalCount + " eventos en calendario · " +
       (state.colonias || []).length + " sectores · " +
       (stockBadge ? "Inventario [" + utils.escapeHtml(stockBadge) + "]" : "Sin inventario") +
       "  </div>" +
@@ -1249,7 +1321,7 @@ window.SistemaNI.ui = (function () {
               return (
                 '<div class="chat-bubble ' + (isUser ? "chat-bubble-user" : "chat-bubble-ai") + '">' +
                 '  <div class="chat-meta">' + (isUser ? utils.escapeHtml(state.profile.full_name) : "Gemini IA · Sistema NI") + "</div>" +
-                utils.escapeHtml(m.text) +
+                (isUser ? utils.escapeHtml(m.text) : formatAiMessageHtml(m.text)) +
                 "</div>"
               );
             })
