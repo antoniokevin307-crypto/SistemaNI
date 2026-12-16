@@ -1330,7 +1330,7 @@ window.SistemaNI.ui = (function () {
       "Quién Gestionó la Solicitud",
       "Ubicación y Mapa GIS",
       "Materiales, Alcance y Solicitante",
-      "Programación y Verificación Sara Zelaya"
+      "Estado del Acta y Seguimiento"
     ];
 
     function blankIfZero(n) { return n && n > 0 ? String(n) : ""; }
@@ -1457,9 +1457,9 @@ window.SistemaNI.ui = (function () {
           '  <div class="field-label">Alcance Comunitario y Centro de Votación *</div>' +
           '  <div class="grid-2">' +
           '    <div><label class="field-label">Hogares beneficiados *</label><input id="sol-hogares" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.households_count) : "") + '" /></div>' +
-          '    <div><label class="field-label">Personas / hogar *</label><input id="sol-pers-hogar" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.members_per_household) : "") + '" /></div>' +
+          '    <div><label class="field-label">Personas beneficiadas *</label><input id="sol-pers-hogar" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.benefited_people_count || existing.members_per_household) : "") + '" /></div>' +
           "  </div>" +
-          '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>👥 Personas beneficiadas (automático):</span><strong id="sol-auto-benef" style="font-size:16px;">' + (existing ? existing.benefited_people_count : 0) + "</strong></div>" +
+          '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>👥 Total personas beneficiadas:</span><strong id="sol-auto-benef" style="font-size:16px;">' + (existing ? existing.benefited_people_count : 0) + "</strong></div>" +
           '  <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid rgba(148,163,184,0.2);">' +
           '    <span style="font-size:12px;font-weight:700;">🗳️ ¿Beneficia a algún Centro de Votación? *</span>' +
           '    <div style="display:flex;gap:6px;">' +
@@ -1502,20 +1502,20 @@ window.SistemaNI.ui = (function () {
       "          </div>" +
       '          <div id="step5-delivery-wrap" class="hidden" style="display:flex;flex-direction:column;gap:8px;">' +
       '            <div><label class="field-label">Fecha y hora programada de entrega (alarma 5h antes) *</label><input id="sol-sched" type="datetime-local" class="input-glass" value="' + (existing && existing.scheduled_delivery_at ? utils.toLocalDatetimeInput(existing.scheduled_delivery_at) : "") + '" /></div>' +
+      '            <div class="alert alert-success">' +
+      '              <div class="field-label" style="color:#065f46;">Verificación Obligatoria · Sara Zelaya *</div>' +
+      '              <p style="font-size:11px;margin-bottom:8px;">Confirma si Sara Zelaya asistirá o participa en esta entrega programada.</p>' +
+      '              <div class="grid-2">' +
+      '                <button type="button" id="sara-si" class="btn ' + (saraChoice === "si" ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Sí · Sara Zelaya</button>' +
+      '                <button type="button" id="sara-no" class="btn ' + (saraChoice === "no" ? "btn-primary" : "btn-soft") + '">No asiste</button>' +
+      "              </div>" +
+      "            </div>" +
       '            <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer;">' +
       '              <input id="sol-postponed" type="checkbox" ' + (isPostponed ? "checked" : "") + ' style="width:16px;height:16px;" />' +
       "              <span>Marcar entrega como pospuesta</span>" +
       "            </label>" +
       "          </div>" +
       '          <div id="step5-resp-chip" class="alert alert-info" style="padding:8px 12px;"></div>' +
-      "        </div>" +
-      '        <div class="alert alert-success">' +
-      '          <div class="field-label" style="color:#065f46;">Verificación Obligatoria · Sara Zelaya *</div>' +
-      '          <p style="font-size:11px;margin-bottom:8px;">Confirma si Sara Zelaya asistirá o participa en esta entrega antes de finalizar.</p>' +
-      '          <div class="grid-2">' +
-      '            <button type="button" id="sara-si" class="btn ' + (saraChoice === "si" ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Sí · Sara Zelaya</button>' +
-      '            <button type="button" id="sara-no" class="btn ' + (saraChoice === "no" ? "btn-primary" : "btn-soft") + '">No asiste</button>' +
-      "          </div>" +
       "        </div>" +
       '        <div id="step5-anexos-wrap" class="sub-card hidden" style="display:flex;flex-direction:column;gap:10px;">' +
       '          <div class="field-label">📷 Anexos de Entrega (Fotos Antes / Después — WebP Optimizado)</div>' +
@@ -1639,7 +1639,7 @@ window.SistemaNI.ui = (function () {
           var hVal = document.getElementById("sol-hogares").value.trim();
           var pVal = document.getElementById("sol-pers-hogar").value.trim();
           if (!hVal || Number(hVal) <= 0 || !pVal || Number(pVal) <= 0) {
-            showStepErr("Ingresa la cantidad de hogares beneficiados y personas por hogar.");
+            showStepErr("Ingresa la cantidad de hogares beneficiados y personas beneficiadas.");
             return false;
           }
           if (isVotingChoice === "unset") {
@@ -1888,9 +1888,8 @@ window.SistemaNI.ui = (function () {
 
     if (effectiveTipo === "comunidad") {
       function updateBenef() {
-        var h = Math.max(0, Number(document.getElementById("sol-hogares").value) || 0);
-        var m = Math.max(0, Number(document.getElementById("sol-pers-hogar").value) || 0);
-        document.getElementById("sol-auto-benef").textContent = String(h * m);
+        var p = Math.max(0, Number(document.getElementById("sol-pers-hogar").value) || 0);
+        document.getElementById("sol-auto-benef").textContent = String(p);
       }
       document.getElementById("sol-hogares").addEventListener("input", updateBenef);
       document.getElementById("sol-pers-hogar").addEventListener("input", updateBenef);
@@ -2008,8 +2007,8 @@ window.SistemaNI.ui = (function () {
       var gEstId = g.gEstId;
       var gContacto = g.gContacto;
 
-      if (saraChoice === "unset") {
-        showStepErr("Debes completar la verificación obligatoria de Sara Zelaya (Sí o No).");
+      if (statusVal === "en_proceso" && saraChoice === "unset") {
+        showStepErr("Debes completar la verificación obligatoria de Sara Zelaya (Sí o No) al programar la entrega.");
         return;
       }
 
@@ -2078,12 +2077,12 @@ window.SistemaNI.ui = (function () {
         members_per_household: effectiveTipo === "comunidad" ? Math.max(1, Number(document.getElementById("sol-pers-hogar").value) || 1) : 1,
         benefited_people_count:
           effectiveTipo === "comunidad"
-            ? Number(document.getElementById("sol-auto-benef").textContent) || 0
+            ? Math.max(0, Number(document.getElementById("sol-pers-hogar").value) || 0)
             : Math.max(1, famVotos),
         family_members_total: effectiveTipo === "familia" ? Math.max(1, famVotos) : 1,
         adult_voters_count: famVotos,
-        sara_zelaya_verified: true,
-        sara_zelaya_present: saraChoice === "si",
+        sara_zelaya_verified: statusVal === "en_proceso" ? (saraChoice !== "unset") : (existing ? Boolean(existing.sara_zelaya_verified) : false),
+        sara_zelaya_present: statusVal === "en_proceso" ? (saraChoice === "si") : (existing ? Boolean(existing.sara_zelaya_present) : false),
         received_at: receivedVal ? new Date(receivedVal).toISOString() : new Date().toISOString(),
         scheduled_delivery_at: statusVal === "en_proceso" && schedVal ? new Date(schedVal).toISOString() : (existing ? existing.scheduled_delivery_at : null),
         assigned_responsible: gNombre,
@@ -2114,6 +2113,7 @@ window.SistemaNI.ui = (function () {
   function openMoveToProcessModal(solicitud, isPostpone, onConfirm) {
     var modalRoot = document.getElementById("modal-root");
     var respName = solicitud.gestor_nombre || solicitud.assigned_responsible || "Gestor asignado";
+    var mpSaraChoice = solicitud.sara_zelaya_verified ? (solicitud.sara_zelaya_present ? "si" : "no") : "unset";
     modalRoot.innerHTML =
       '<div class="modal-backdrop">' +
       '  <div class="glass-strong modal-box modal-box-sm">' +
@@ -2124,10 +2124,14 @@ window.SistemaNI.ui = (function () {
       '    <form id="mp-form" style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">' +
       '      <div class="alert alert-info" style="padding:9px 12px;">👤 <strong>Responsable (Gestor):</strong> ' + utils.escapeHtml(respName) + "</div>" +
       '      <div><label class="field-label">' + (isPostpone ? "Nueva Fecha y Hora de Entrega *" : "Fecha y Hora de Entrega *") + '</label><input id="mp-date" type="datetime-local" required class="input-glass" value="' + utils.toLocalDatetimeInput(solicitud.scheduled_delivery_at) + '" /></div>' +
-      '      <label class="alert alert-success" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">' +
-      '        <span><span class="sara-dot" style="margin-right:6px;"></span><strong>Asistencia Sara Zelaya</strong></span>' +
-      '        <input id="mp-sara" type="checkbox" ' + (solicitud.sara_zelaya_present ? "checked" : "") + ' style="width:18px;height:18px;" />' +
-      "      </label>" +
+      '      <div class="alert alert-success">' +
+      '        <div class="field-label" style="color:#065f46;">Verificación Obligatoria · Sara Zelaya *</div>' +
+      '        <p style="font-size:11px;margin-bottom:8px;">Confirma si Sara Zelaya asistirá o participa en esta entrega antes de programar.</p>' +
+      '        <div class="grid-2">' +
+      '          <button type="button" id="mp-sara-si" class="btn ' + (mpSaraChoice === "si" ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Sí · Sara Zelaya</button>' +
+      '          <button type="button" id="mp-sara-no" class="btn ' + (mpSaraChoice === "no" ? "btn-primary" : "btn-soft") + '">No asiste</button>' +
+      "        </div>" +
+      "      </div>" +
       '      <div class="alert alert-info">🔔 Al guardar se ' + (isPostpone ? "actualizará el evento como pospuesto en el calendario" : "creará automáticamente el evento en el calendario") + ' con <strong>alarma crítica 5 horas antes</strong>.</div>' +
       '      <div id="mp-err" class="alert alert-danger hidden"></div>' +
       '      <div style="display:flex;justify-content:flex-end;gap:8px;">' +
@@ -2142,17 +2146,34 @@ window.SistemaNI.ui = (function () {
     document.getElementById("mp-close").addEventListener("click", close);
     document.getElementById("mp-cancel").addEventListener("click", close);
 
+    document.getElementById("mp-sara-si").addEventListener("click", function () {
+      mpSaraChoice = "si";
+      document.getElementById("mp-sara-si").className = "btn btn-emerald";
+      document.getElementById("mp-sara-no").className = "btn btn-soft";
+    });
+    document.getElementById("mp-sara-no").addEventListener("click", function () {
+      mpSaraChoice = "no";
+      document.getElementById("mp-sara-si").className = "btn btn-soft";
+      document.getElementById("mp-sara-no").className = "btn btn-primary";
+    });
+
     document.getElementById("mp-form").addEventListener("submit", function (e) {
       e.preventDefault();
+      var er = document.getElementById("mp-err");
+      er.classList.add("hidden");
+      if (mpSaraChoice === "unset") {
+        er.textContent = "Debes completar la verificación obligatoria de Sara Zelaya (Sí o No).";
+        er.classList.remove("hidden");
+        return;
+      }
       var saveBtn = document.getElementById("mp-save");
       saveBtn.disabled = true;
       onConfirm({
         scheduled_delivery_at: new Date(document.getElementById("mp-date").value).toISOString(),
-        sara_zelaya_present: document.getElementById("mp-sara").checked
+        sara_zelaya_present: mpSaraChoice === "si"
       })
         .then(close)
         .catch(function (err) {
-          var er = document.getElementById("mp-err");
           er.textContent = err.message;
           er.classList.remove("hidden");
           saveBtn.disabled = false;
