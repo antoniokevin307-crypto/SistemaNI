@@ -1246,6 +1246,7 @@ window.SistemaNI.ui = (function () {
 
     var currentLat = existing ? existing.lat : (colonias[0] ? colonias[0].center_lat : cfg.CENTER_LAT);
     var currentLng = existing ? existing.lng : (colonias[0] ? colonias[0].center_lng : cfg.CENTER_LNG);
+    var hasUserPinned = Boolean(existing);
     var currentRadius = existing ? existing.radius_meters : (effectiveTipo === "comunidad" ? 350 : 120);
     var currentColonia = existing ? existing.colonia_canton : "";
     var originType = existing ? (existing.origin_type || "estructura") : "estructura";
@@ -1368,13 +1369,10 @@ window.SistemaNI.ui = (function () {
       '          <input id="sol-colonia" type="text" autocomplete="off" class="input-glass" placeholder="Busca barrio, colonia o cantón (o escribe uno nuevo)..." value="' + utils.escapeHtml(currentColonia) + '" />' +
       '          <div id="sol-colonia-list" class="combo-list hidden"></div>' +
       "        </div>" +
-      '        <div id="sol-map-card" class="sub-card map-picker-card">' +
+      '        <div id="sol-map-card" class="sub-card">' +
       '          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">' +
       '            <span class="field-label" style="margin:0;">📍 Geolocalización y Radio de Alcance</span>' +
-      '            <div style="display:flex;align-items:center;gap:6px;">' +
-      '              <span id="sol-rad-label" class="badge badge-sky">Radio: ' + currentRadius + " m</span>" +
-      '              <button type="button" id="sol-expand-map" class="btn btn-cyan" style="padding:5px 10px;font-size:11px;">⤢ Ampliar Mapa</button>' +
-      "            </div>" +
+      '            <span id="sol-rad-label" class="badge badge-sky">Radio: ' + currentRadius + " m</span>" +
       "          </div>" +
       '          <div id="sol-picker-map" class="map-box"></div>' +
       '          <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;color:#64748b;margin:8px 0 4px;">' +
@@ -1582,14 +1580,6 @@ window.SistemaNI.ui = (function () {
       }
     });
 
-    var expandBtn = document.getElementById("sol-expand-map");
-    var mapCard = document.getElementById("sol-map-card");
-    expandBtn.addEventListener("click", function () {
-      var expanded = mapCard.classList.toggle("expanded");
-      expandBtn.textContent = expanded ? "⤡ Reducir Mapa" : "⤢ Ampliar Mapa";
-      gis.invalidatePicker();
-    });
-
     // Clean numeric inputs (no leading zeros)
     ["sol-hogares", "sol-pers-hogar", "sol-fam-votos"].forEach(function (id) {
       utils.bindCleanNumeric(document.getElementById(id));
@@ -1665,10 +1655,12 @@ window.SistemaNI.ui = (function () {
             colList.classList.add("hidden");
             var match = colonias.find(function (c) { return c.name === pickedName; });
             if (match) {
-              currentLat = match.center_lat;
-              currentLng = match.center_lng;
-              document.getElementById("sol-coords").textContent = currentLat.toFixed(5) + ", " + currentLng.toFixed(5);
-              gis.updatePicker(currentLat, currentLng, currentRadius, otherSols);
+              if (!hasUserPinned) {
+                currentLat = match.center_lat;
+                currentLng = match.center_lng;
+                document.getElementById("sol-coords").textContent = currentLat.toFixed(5) + ", " + currentLng.toFixed(5);
+                gis.updatePicker(currentLat, currentLng, currentRadius, otherSols);
+              }
               if (effectiveTipo === "comunidad" && match.has_voting_center && !existing) {
                 isVoting = true;
                 document.getElementById("vc-si").className = "btn btn-primary";
@@ -1738,6 +1730,7 @@ window.SistemaNI.ui = (function () {
     }
 
     gis.initPicker("sol-picker-map", currentLat, currentLng, currentRadius, otherSols, function (nLat, nLng) {
+      hasUserPinned = true;
       currentLat = nLat;
       currentLng = nLng;
       document.getElementById("sol-coords").textContent = currentLat.toFixed(5) + ", " + currentLng.toFixed(5);
