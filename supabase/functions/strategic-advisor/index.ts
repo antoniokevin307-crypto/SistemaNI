@@ -101,7 +101,7 @@ Centros de votación sin entregas en 30 días: ${JSON.stringify(unservedVotingCe
 Responde en máximo 180 palabras con viñetas claras.`;
 
       const geminiResp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -117,7 +117,7 @@ Responde en máximo 180 palabras con viñetas claras.`;
         const text = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (typeof text === "string" && text.trim().length > 0) {
           aiNarrative = text.trim();
-          aiProvider = "gemini-2.5-flash";
+          aiProvider = "gemini-3.5-flash-lite";
         }
       }
     }
