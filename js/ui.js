@@ -307,8 +307,12 @@ window.SistemaNI.ui = (function () {
         if (e.target.closest("[data-move-process]") || e.target.closest("[data-move-done]") || e.target.closest("[data-postpone-id]")) return;
         var found = state.solicitudes.find(function (x) { return x.id === id; });
         if (!found) return;
-        if (canEdit) handlers.openSolicitudModal(found.tipo, found);
-        else openPublicDetailModal(found);
+        if (canEdit) {
+          if (found.status === "entregada") openEntregadaFichaModal(state, found, handlers);
+          else handlers.openSolicitudModal(found.tipo, found);
+        } else {
+          openPublicDetailModal(found);
+        }
       });
     });
 
@@ -492,47 +496,56 @@ window.SistemaNI.ui = (function () {
     var liveFeedHttps = cfg.SUPABASE_URL + "/rest/v1/rpc/calendar_feed_ics?apikey=" + encodeURIComponent(cfg.SUPABASE_KEY);
     var liveFeedWebcal = "webcal://" + feedHost + "/rest/v1/rpc/calendar_feed_ics?apikey=" + encodeURIComponent(cfg.SUPABASE_KEY);
 
+    var store = window.SistemaNI.safeStorage;
+    var iphoneConnected = store.getItem("sni_cal_iphone_connected") === "1";
+    var androidConnected = store.getItem("sni_cal_android_connected") === "1";
+    var feedCopied = store.getItem("sni_cal_feed_copied") === "1";
     var notifSupported = typeof Notification !== "undefined";
-    var notifNeedPerm = notifSupported && Notification.permission !== "granted";
+    var alertsActive = (notifSupported && Notification.permission === "granted") || store.getItem("sni_live_alerts_on") === "1";
 
     container.innerHTML =
       '<div class="glass panel">' +
       '  <div class="section-header">' +
       "    <div>" +
       '      <h1 style="font-size:22px;font-weight:800;">Calendario de Entregas (iPhone / Android)</h1>' +
-      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Actualización automática de horas, posposiciones y cancelaciones con alarma 5 horas antes</p>' +
+      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Alertas instantáneas en pantalla, suscripción automática iPhone/Android y alarma 5 horas antes</p>' +
       "    </div>" +
       '    <div style="display:flex;flex-wrap:wrap;gap:8px;">' +
-      (notifNeedPerm ? '<button id="btn-enable-notif" type="button" class="btn btn-amber-soft">🔔 Activar Alertas en Vivo</button>' : "") +
+      '      <button id="btn-enable-notif" type="button" class="btn ' + (alertsActive ? "btn-connected" : "btn-amber-soft") + '">' + (alertsActive ? "✓ Alertas en Vivo Activas" : "🔔 Activar Alertas en Vivo") + "</button>" +
       '      <button id="btn-cal-sara" type="button" class="btn ' + (state.calOnlySara ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Solo Sara Zelaya</button>' +
-      '      <a href="' + liveFeedWebcal + '" class="btn btn-cyan">📲 Suscribir en iPhone (Auto-Actualiza)</a>' +
-      '      <button id="btn-copy-feed" type="button" class="btn btn-soft">🔗 Copiar Enlace Vivo</button>' +
+      '      <a id="btn-sub-iphone" href="' + liveFeedWebcal + '" class="btn ' + (iphoneConnected ? "btn-connected" : "btn-cyan") + '">' + (iphoneConnected ? "✓ Conectado a iPhone" : "📲 Conectar en iPhone") + "</a>" +
+      '      <button id="btn-sub-android" type="button" class="btn ' + (androidConnected ? "btn-connected" : "btn-sky") + '">' + (androidConnected ? "✓ Conectado a Android" : "🤖 Conectar en Android") + "</button>" +
+      '      <button id="btn-copy-feed" type="button" class="btn ' + (feedCopied ? "btn-connected" : "btn-soft") + '">' + (feedCopied ? "✓ Enlace Copiado" : "🔗 Copiar Enlace Vivo") + "</button>" +
       '      <button id="btn-export-all-ics" type="button" class="btn btn-primary" ' + (allEventsForIcs.length === 0 ? "disabled" : "") + ">⬇ Descargar .ics</button>" +
       "    </div>" +
       "  </div>" +
-      '  <div class="alert alert-info" style="margin-top:14px;">📱 <strong>Sincronización en tiempo real:</strong> Al suscribirte en iPhone o importar el archivo <code>.ics</code> (con <code>UID</code> y <code>SEQUENCE</code>), si una entrega cambia de hora, se pospone o se elimina, el evento se actualiza o cancela automáticamente manteniendo la <strong>alarma 5 horas antes</strong>. <span id="copy-feed-ok" class="hidden" style="color:#065f46;font-weight:800;margin-left:6px;">¡Enlace copiado!</span></div>' +
+      '  <div class="alert alert-info" style="margin-top:14px;">📱 <strong>Sincronización en tiempo real:</strong> Con esta app abierta en iPhone o Android recibirás un aviso al instante cada vez que se programe, posponga o cancele una entrega. Para tu calendario nativo del teléfono, usa <strong>Conectar en iPhone</strong> (suscripción <code>webcal://</code>) o <strong>Conectar en Android</strong> (suscripción por URL en Google Calendar), manteniendo siempre la <strong>alarma 5 horas antes</strong>. <span id="copy-feed-ok" class="hidden" style="color:#065f46;font-weight:800;margin-left:6px;">¡Enlace copiado al portapapeles!</span></div>' +
       '  <div style="display:flex;flex-direction:column;gap:12px;margin-top:16px;">' +
       (events.length === 0
         ? '<div class="sub-card" style="text-align:center;padding:34px;color:#64748b;font-weight:700;">No hay entregas activas programadas aún.</div>'
         : events
             .map(function (ev) {
+              var evConnected =
+                store.getItem("sni_cal_ev_" + ev.id) === "1" ||
+                ev.sync_status === "sincronizado" ||
+                ev.sync_status === "confirmado";
               return (
                 '<div class="glass-strong" style="padding:18px;border-radius:20px;border-left:5px solid ' + (ev.sara_zelaya_present ? "#22c55e" : "#06b6d4") + ';display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:center;">' +
                 '  <div style="flex:1;min-width:250px;">' +
                 '    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;">' +
                 (ev.sara_zelaya_present ? '<span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
                 '      <span class="badge badge-amarillo">⏰ Alarma 5h antes</span>' +
-                '      <span class="badge badge-sky">' + utils.escapeHtml(ev.sync_status.toUpperCase()) + "</span>" +
+                '      <span class="badge ' + (evConnected ? "badge-verde" : "badge-sky") + '">' + (evConnected ? "CONECTADO · " : "") + utils.escapeHtml(ev.sync_status.toUpperCase()) + "</span>" +
                 "    </div>" +
                 '    <h3 style="font-size:15px;font-weight:800;">' + utils.escapeHtml(ev.title) + "</h3>" +
                 '    <p style="font-size:12px;font-weight:700;color:#475569;margin-top:3px;">' + new Date(ev.start_at).toLocaleString("es-SV", { dateStyle: "full", timeStyle: "short" }) + "</p>" +
                 '    <p style="font-size:12px;color:#64748b;margin-top:2px;">📍 ' + utils.escapeHtml(ev.location_text) + "</p>" +
                 '    <pre style="white-space:pre-wrap;font-family:inherit;font-size:11.5px;background:rgba(255,255,255,0.75);padding:10px;border-radius:12px;margin-top:8px;color:#334155;">' + utils.escapeHtml(ev.description) + "</pre>" +
                 "  </div>" +
-                '  <div style="display:flex;flex-direction:column;gap:8px;min-width:205px;">' +
-                '    <a href="' + utils.buildGoogleCalendarUrl(ev) + '" target="_blank" rel="noreferrer" data-gcal-id="' + ev.id + '" class="btn btn-sky">Agregar a Google Calendar ↗</a>' +
-                '    <button type="button" data-ics-id="' + ev.id + '" class="btn btn-primary">Agregar a iPhone / Móvil (.ics)</button>' +
-                (canEdit ? '<button type="button" data-confirm-sync="' + ev.id + '" class="btn btn-emerald-soft">✓ Confirmar Sincronizado</button>' : "") +
+                '  <div style="display:flex;flex-direction:column;gap:8px;min-width:215px;">' +
+                '    <a href="' + utils.buildGoogleCalendarUrl(ev) + '" target="_blank" rel="noreferrer" data-gcal-id="' + ev.id + '" class="btn ' + (evConnected ? "btn-connected" : "btn-sky") + '">' + (evConnected ? "✓ Conectado a Google Calendar" : "Agregar a Google Calendar ↗") + "</a>" +
+                '    <button type="button" data-ics-id="' + ev.id + '" class="btn ' + (evConnected ? "btn-connected" : "btn-primary") + '">' + (evConnected ? "✓ Conectado a iPhone / Móvil" : "Agregar a iPhone / Móvil (.ics)") + "</button>" +
+                (canEdit ? '<button type="button" data-confirm-sync="' + ev.id + '" class="btn ' + (evConnected ? "btn-connected" : "btn-emerald-soft") + '">' + (evConnected ? "✓ Sincronizado" : "✓ Confirmar Sincronizado") + "</button>" : "") +
                 "  </div>" +
                 "</div>"
               );
@@ -544,18 +557,43 @@ window.SistemaNI.ui = (function () {
     var notifBtn = document.getElementById("btn-enable-notif");
     if (notifBtn) {
       notifBtn.addEventListener("click", function () {
-        Notification.requestPermission().then(function () { handlers.rerender(); });
+        store.setItem("sni_live_alerts_on", "1");
+        if (notifSupported && typeof Notification.requestPermission === "function") {
+          Notification.requestPermission().then(function () { handlers.rerender(); }).catch(function () { handlers.rerender(); });
+        } else {
+          handlers.rerender();
+        }
       });
     }
     document.getElementById("btn-cal-sara").addEventListener("click", handlers.toggleCalSara);
+    document.getElementById("btn-sub-iphone").addEventListener("click", function () {
+      store.setItem("sni_cal_iphone_connected", "1");
+      setTimeout(function () { handlers.rerender(); }, 150);
+    });
+    document.getElementById("btn-sub-android").addEventListener("click", function () {
+      store.setItem("sni_cal_android_connected", "1");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(liveFeedHttps).catch(function () {});
+      }
+      window.open("https://calendar.google.com/calendar/r/settings/addbyurl", "_blank", "noopener");
+      var ok = document.getElementById("copy-feed-ok");
+      if (ok) {
+        ok.textContent = "¡Enlace copiado! Pégalo en 'Desde URL' en Google Calendar para recibir las entregas en Android.";
+        ok.classList.remove("hidden");
+      }
+      setTimeout(function () { handlers.rerender(); }, 250);
+    });
     document.getElementById("btn-copy-feed").addEventListener("click", function () {
+      store.setItem("sni_cal_feed_copied", "1");
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(liveFeedHttps).then(function () {
+          handlers.rerender();
           var ok = document.getElementById("copy-feed-ok");
           if (ok) ok.classList.remove("hidden");
         });
       } else {
         window.prompt("Copia este enlace de calendario:", liveFeedHttps);
+        handlers.rerender();
       }
     });
     document.getElementById("btn-export-all-ics").addEventListener("click", function () {
@@ -564,20 +602,28 @@ window.SistemaNI.ui = (function () {
 
     container.querySelectorAll("[data-gcal-id]").forEach(function (el) {
       el.addEventListener("click", function () {
-        if (canEdit) api.updateCalendarSyncStatus(el.getAttribute("data-gcal-id"), "sincronizado").then(handlers.refresh);
+        var evId = el.getAttribute("data-gcal-id");
+        store.setItem("sni_cal_ev_" + evId, "1");
+        if (canEdit) api.updateCalendarSyncStatus(evId, "sincronizado").then(handlers.refresh);
+        else setTimeout(function () { handlers.rerender(); }, 120);
       });
     });
     container.querySelectorAll("[data-ics-id]").forEach(function (el) {
       el.addEventListener("click", function () {
-        var ev = state.calendarEvents.find(function (x) { return x.id === el.getAttribute("data-ics-id"); });
+        var evId = el.getAttribute("data-ics-id");
+        var ev = state.calendarEvents.find(function (x) { return x.id === evId; });
         if (!ev) return;
+        store.setItem("sni_cal_ev_" + evId, "1");
         utils.downloadIcs([ev], "entrega-" + ev.id.slice(0, 8) + ".ics");
         if (canEdit) api.updateCalendarSyncStatus(ev.id, "sincronizado").then(handlers.refresh);
+        else handlers.rerender();
       });
     });
     container.querySelectorAll("[data-confirm-sync]").forEach(function (el) {
       el.addEventListener("click", function () {
-        api.updateCalendarSyncStatus(el.getAttribute("data-confirm-sync"), "confirmado").then(handlers.refresh);
+        var evId = el.getAttribute("data-confirm-sync");
+        store.setItem("sni_cal_ev_" + evId, "1");
+        api.updateCalendarSyncStatus(evId, "confirmado").then(handlers.refresh);
       });
     });
   }
@@ -2253,6 +2299,250 @@ window.SistemaNI.ui = (function () {
     });
   }
 
+  function bindAnexoManager(opts) {
+    var grid = document.getElementById(opts.gridId);
+    var info = document.getElementById(opts.infoId);
+    var errEl = document.getElementById(opts.errId);
+    var upAntes = document.getElementById(opts.upAntesId);
+    var upDespues = document.getElementById(opts.upDespuesId);
+
+    function showAnexoErr(msg) {
+      if (!errEl) return;
+      errEl.textContent = msg;
+      errEl.classList.remove("hidden");
+    }
+
+    function reload() {
+      return api.fetchAnexos(opts.solicitudId).then(function (list) {
+        if (!grid) return;
+        if (!list.length) {
+          grid.innerHTML = '<p style="font-size:12px;color:#64748b;grid-column:1 / -1;">Sin fotos adjuntas aún. Puedes subir fotos Antes y Después en WebP optimizado.</p>';
+          return;
+        }
+        grid.innerHTML = list
+          .map(function (ax) {
+            var canDel = opts.profile && (opts.profile.role === "superadmin" || ax.uploaded_by === opts.profile.id);
+            return (
+              '<div style="border-radius:14px;overflow:hidden;background:#ffffff;border:1px solid #e2e8f0;display:flex;flex-direction:column;">' +
+              (ax.signedUrl
+                ? '<a href="' + ax.signedUrl + '" target="_blank" rel="noreferrer"><img src="' + ax.signedUrl + '" style="width:100%;height:125px;object-fit:cover;display:block;" /></a>'
+                : "") +
+              '  <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;font-size:10.5px;font-weight:800;gap:6px;">' +
+              '    <span>' + utils.escapeHtml(ax.phase.toUpperCase()) + " · " + Math.round(ax.size_bytes / 1024) + " KB</span>" +
+              (canDel ? '<button type="button" data-del-ax="' + ax.id + '" class="btn btn-danger-soft" style="padding:3px 7px;font-size:10px;">🗑</button>' : "") +
+              "  </div>" +
+              "</div>"
+            );
+          })
+          .join("");
+
+        grid.querySelectorAll("[data-del-ax]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var ax = list.find(function (x) { return x.id === btn.getAttribute("data-del-ax"); });
+            if (!ax) return;
+            api
+              .deleteAnexo(ax)
+              .then(function () {
+                reload();
+                if (typeof opts.onChanged === "function") opts.onChanged();
+              })
+              .catch(function (err) { showAnexoErr(err.message); });
+          });
+        });
+      });
+    }
+
+    reload();
+
+    [
+      { el: upAntes, phase: "antes" },
+      { el: upDespues, phase: "despues" }
+    ].forEach(function (pair) {
+      if (!pair.el) return;
+      pair.el.addEventListener("change", function () {
+        var file = pair.el.files && pair.el.files[0];
+        if (!file) return;
+        pair.el.value = "";
+        if (errEl) errEl.classList.add("hidden");
+        api
+          .uploadOptimizedAnexo(opts.solicitudId, pair.phase, file, opts.profile.id)
+          .then(function (res) {
+            if (info) {
+              info.classList.remove("hidden");
+              info.textContent = 'Foto "' + pair.phase + '" guardada y optimizada: ' + Math.round(res.originalBytes / 1024) + " KB → " + Math.round(res.optimizedBytes / 1024) + " KB";
+            }
+            return reload();
+          })
+          .then(function () {
+            if (typeof opts.onChanged === "function") opts.onChanged();
+          })
+          .catch(function (err) { showAnexoErr(err.message); });
+      });
+    });
+  }
+
+  function openDeliverModal(state, solicitud, onConfirmed) {
+    var modalRoot = document.getElementById("modal-root");
+    modalRoot.innerHTML =
+      '<div class="modal-backdrop">' +
+      '  <div class="glass-strong modal-box" style="max-width:660px;">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">' +
+      "      <div>" +
+      '        <span class="badge badge-verde">Completar Entrega</span> ' +
+      '        <span class="badge badge-dark">' + utils.escapeHtml(solicitud.code) + "</span>" +
+      (solicitud.sara_zelaya_present ? ' <span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
+      '        <h3 style="font-size:19px;font-weight:800;margin-top:6px;">' + utils.escapeHtml(solicitud.title) + "</h3>" +
+      '        <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:2px;">📍 ' + utils.escapeHtml(solicitud.colonia_canton) + " · " + utils.escapeHtml(utils.formatMaterials(solicitud)) + "</p>" +
+      "      </div>" +
+      '      <button type="button" id="dlv-close" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
+      "    </div>" +
+      '    <div class="sub-card" style="margin-top:16px;display:flex;flex-direction:column;gap:10px;">' +
+      '      <div class="field-label">📷 Anexos Fotográficos de la Entrega (Antes / Después — WebP Optimizado)</div>' +
+      '      <div class="grid-2">' +
+      '        <label class="btn btn-soft" style="border:1px dashed #06b6d4;cursor:pointer;">📷 Subir Foto Antes<input id="dlv-up-antes" type="file" accept="image/*" class="hidden" /></label>' +
+      '        <label class="btn btn-soft" style="border:1px dashed #10b981;cursor:pointer;">📷 Subir Foto Después<input id="dlv-up-despues" type="file" accept="image/*" class="hidden" /></label>' +
+      "      </div>" +
+      '      <div id="dlv-comp-info" class="hidden alert alert-success" style="padding:8px 10px;"></div>' +
+      '      <div id="dlv-anexos-grid" class="grid-3"></div>' +
+      "    </div>" +
+      '    <div id="dlv-err" class="alert alert-danger hidden" style="margin-top:12px;"></div>' +
+      '    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">' +
+      '      <button type="button" id="dlv-cancel" class="btn btn-soft">Cancelar</button>' +
+      '      <button type="button" id="dlv-confirm" class="btn btn-emerald">✓ Confirmar y Marcar Entregada</button>' +
+      "    </div>" +
+      "  </div>" +
+      "</div>";
+
+    function close() { modalRoot.innerHTML = ""; }
+    document.getElementById("dlv-close").addEventListener("click", close);
+    document.getElementById("dlv-cancel").addEventListener("click", close);
+
+    bindAnexoManager({
+      solicitudId: solicitud.id,
+      profile: state.profile,
+      gridId: "dlv-anexos-grid",
+      infoId: "dlv-comp-info",
+      errId: "dlv-err",
+      upAntesId: "dlv-up-antes",
+      upDespuesId: "dlv-up-despues"
+    });
+
+    document.getElementById("dlv-confirm").addEventListener("click", function () {
+      var btn = document.getElementById("dlv-confirm");
+      btn.disabled = true;
+      btn.textContent = "Finalizando entrega...";
+      onConfirmed()
+        .then(close)
+        .catch(function (err) {
+          var er = document.getElementById("dlv-err");
+          er.textContent = err.message;
+          er.classList.remove("hidden");
+          btn.disabled = false;
+          btn.textContent = "✓ Confirmar y Marcar Entregada";
+        });
+    });
+  }
+
+  function openEntregadaFichaModal(state, s, handlers) {
+    var modalRoot = document.getElementById("modal-root");
+    var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at);
+    var pii = s.sensitive_payload || {};
+    var dur = utils.formatLiveTimer(s.received_at, s.delivered_at);
+
+    modalRoot.innerHTML =
+      '<div class="modal-backdrop">' +
+      '  <div class="glass-strong modal-box modal-box-wizard">' +
+      '    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">' +
+      "      <div>" +
+      '        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' +
+      '          <span class="badge badge-dark">' + utils.escapeHtml(s.code) + "</span>" +
+      '          <span class="badge badge-verde">✓ ENTREGADA</span>' +
+      '          <span class="badge badge-sky">' + (s.tipo === "comunidad" ? "COMUNIDAD" : "FAMILIA") + "</span>" +
+      '          <span class="badge ' + (s.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + (s.origin_type === "consejo" ? "CONSEJO" : "ESTRUCTURA") + "</span>" +
+      '          <span class="badge ' + sem.badgeClass + '">' + utils.escapeHtml(sem.label) + "</span>" +
+      (s.sara_zelaya_present ? '          <span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
+      "        </div>" +
+      '        <h2 style="font-size:21px;font-weight:800;margin-top:8px;">' + utils.escapeHtml(s.title) + "</h2>" +
+      "      </div>" +
+      '      <button type="button" id="ef-close" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
+      "    </div>" +
+      '    <div style="display:flex;flex-direction:column;gap:12px;margin-top:16px;">' +
+      '      <div class="grid-3">' +
+      '        <div class="sub-card">' +
+      '          <div class="field-label">Ubicación y Cobertura</div>' +
+      '          <div style="font-size:13px;font-weight:800;">📍 ' + utils.escapeHtml(s.colonia_canton) + "</div>" +
+      '          <div style="font-size:11.5px;color:#64748b;margin-top:4px;">Radio GIS: ' + s.radius_meters + " m</div>" +
+      (s.is_voting_center
+        ? '<div style="font-size:11.5px;color:#0e7490;font-weight:700;margin-top:4px;">🗳️ Centro de Votación: ' + utils.escapeHtml(s.voting_center_name || "Sí") + "</div>"
+        : "") +
+      "        </div>" +
+      '        <div class="sub-card">' +
+      '          <div class="field-label">Impacto y Materiales</div>' +
+      '          <div style="font-size:13px;font-weight:800;">' +
+      (s.tipo === "comunidad"
+        ? (s.households_count || 0) + " hogares · " + (s.benefited_people_count || 0) + " personas"
+        : (s.adult_voters_count || 0) + " votos mayores de edad") +
+      "          </div>" +
+      '          <div style="font-size:12px;color:#334155;font-weight:600;margin-top:6px;">' + utils.escapeHtml(utils.formatMaterials(s)) + "</div>" +
+      "        </div>" +
+      '        <div class="sub-card">' +
+      '          <div class="field-label">Gestión y Solicitante</div>' +
+      '          <div style="font-size:12.5px;font-weight:700;">Gestionó: ' + utils.escapeHtml(s.gestor_nombre || "—") + "</div>" +
+      '          <div style="font-size:12px;color:#475569;margin-top:3px;">Beneficiario: ' + utils.escapeHtml(pii.beneficiary_full_name || s.title) + "</div>" +
+      (pii.beneficiary_phone ? '<div style="font-size:11.5px;color:#64748b;margin-top:2px;">Tel: ' + utils.escapeHtml(pii.beneficiary_phone) + "</div>" : "") +
+      "        </div>" +
+      "      </div>" +
+      '      <div class="sub-card">' +
+      '        <div class="field-label">Línea de Tiempo</div>' +
+      '        <div class="grid-3" style="font-size:12px;font-weight:700;color:#334155;">' +
+      "          <div>📥 Recibida: " + new Date(s.received_at).toLocaleString("es-SV") + "</div>" +
+      "          <div>📅 Programada: " + (s.scheduled_delivery_at ? new Date(s.scheduled_delivery_at).toLocaleString("es-SV") : "—") + "</div>" +
+      "          <div>✅ Entregada: " + (s.delivered_at ? new Date(s.delivered_at).toLocaleString("es-SV") : "—") + " (⏱ " + dur + ")</div>" +
+      "        </div>" +
+      (pii.notes ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.2);font-size:12px;color:#475569;"><strong>Observaciones:</strong> ' + utils.escapeHtml(pii.notes) + "</div>" : "") +
+      "      </div>" +
+      '      <div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
+      '        <div class="section-header">' +
+      '          <div class="field-label" style="margin:0;">📷 Anexos Fotográficos de Entrega (Subir / Modificar Fotos)</div>' +
+      '          <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      '            <label class="btn btn-soft" style="border:1px dashed #06b6d4;padding:7px 12px;cursor:pointer;">+ Foto Antes<input id="ef-up-antes" type="file" accept="image/*" class="hidden" /></label>' +
+      '            <label class="btn btn-soft" style="border:1px dashed #10b981;padding:7px 12px;cursor:pointer;">+ Foto Después<input id="ef-up-despues" type="file" accept="image/*" class="hidden" /></label>' +
+      "          </div>" +
+      "        </div>" +
+      '        <div id="ef-comp-info" class="hidden alert alert-success" style="padding:8px 10px;"></div>' +
+      '        <div id="ef-err" class="hidden alert alert-danger"></div>' +
+      '        <div id="ef-anexos-grid" class="grid-3"></div>' +
+      "      </div>" +
+      "    </div>" +
+      '    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:16px;padding-top:12px;border-top:1px solid rgba(148,163,184,0.25);">' +
+      '      <button type="button" id="ef-edit-steps" class="btn btn-soft">✏️ Editar por pasos</button>' +
+      '      <button type="button" id="ef-done" class="btn btn-primary">Cerrar</button>' +
+      "    </div>" +
+      "  </div>" +
+      "</div>";
+
+    function close() { modalRoot.innerHTML = ""; }
+    document.getElementById("ef-close").addEventListener("click", close);
+    document.getElementById("ef-done").addEventListener("click", close);
+    document.getElementById("ef-edit-steps").addEventListener("click", function () {
+      close();
+      handlers.openSolicitudModal(s.tipo, s);
+    });
+
+    bindAnexoManager({
+      solicitudId: s.id,
+      profile: state.profile,
+      gridId: "ef-anexos-grid",
+      infoId: "ef-comp-info",
+      errId: "ef-err",
+      upAntesId: "ef-up-antes",
+      upDespuesId: "ef-up-despues",
+      onChanged: function () {
+        api.fetchAnexos().then(function (all) { state.allAnexos = all; }).catch(function () {});
+      }
+    });
+  }
+
   return {
     renderNavbar: renderNavbar,
     openLoginModal: openLoginModal,
@@ -2265,6 +2555,7 @@ window.SistemaNI.ui = (function () {
     renderIaView: renderIaView,
     renderSuperadminView: renderSuperadminView,
     openSolicitudModal: openSolicitudModal,
-    openMoveToProcessModal: openMoveToProcessModal
+    openMoveToProcessModal: openMoveToProcessModal,
+    openDeliverModal: openDeliverModal
   };
 })();

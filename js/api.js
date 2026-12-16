@@ -96,15 +96,24 @@ window.SistemaNI.api = (function () {
   }
 
   function createSolicitud(payload) {
-    return client.rpc("create_solicitud_secure", { p_data: payload }).then(unwrap);
+    return client.rpc("create_solicitud_secure", { p_data: payload }).then(unwrap).then(function (r) {
+      broadcastLiveUpdate({ kind: "solicitud_created" });
+      return r;
+    });
   }
 
   function updateSolicitud(id, payload) {
-    return client.rpc("update_solicitud_secure", { p_id: id, p_data: payload }).then(unwrap);
+    return client.rpc("update_solicitud_secure", { p_id: id, p_data: payload }).then(unwrap).then(function (r) {
+      broadcastLiveUpdate({ kind: "solicitud_updated", id: id });
+      return r;
+    });
   }
 
   function deleteSolicitud(id) {
-    return client.rpc("delete_solicitud_secure", { p_id: id }).then(unwrap);
+    return client.rpc("delete_solicitud_secure", { p_id: id }).then(unwrap).then(function (r) {
+      broadcastLiveUpdate({ kind: "solicitud_deleted", id: id });
+      return r;
+    });
   }
 
   function fetchAnexos(solicitudId) {
@@ -162,6 +171,29 @@ window.SistemaNI.api = (function () {
           });
         });
     });
+  }
+
+  function deleteAnexo(anexo) {
+    if (!anexo || !anexo.id) return Promise.resolve();
+    return client
+      .from("solicitud_anexos")
+      .delete()
+      .eq("id", anexo.id)
+      .then(unwrap)
+      .then(function () {
+        if (anexo.storage_path) {
+          return client.storage.from("solicitud-anexos").remove([anexo.storage_path]).catch(function () {});
+        }
+      })
+      .then(function () {
+        return client.rpc("log_custom_audit", {
+          p_action: "DELETE_ANEXO",
+          p_entity_type: "solicitud_anexo",
+          p_entity_id: anexo.id,
+          p_summary: "Eliminó foto (" + (anexo.phase || "anexo") + ")",
+          p_after: { solicitud_id: anexo.solicitud_id }
+        }).catch(function () {});
+      });
   }
 
   // Estructura CRUD (Admin / Superadmin)
@@ -374,6 +406,31 @@ window.SistemaNI.api = (function () {
       });
   }
 
+  var liveChannel = null;
+  function subscribeLiveUpdates(onEvent) {
+    try {
+      if (liveChannel) return liveChannel;
+      liveChannel = client
+        .channel("sni-live-calendar")
+        .on("broadcast", { event: "cal_sync" }, function (msg) {
+          if (typeof onEvent === "function") onEvent(msg && msg.payload ? msg.payload : {});
+        })
+        .subscribe();
+      return liveChannel;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function broadcastLiveUpdate(payload) {
+    try {
+      var ch = liveChannel || subscribeLiveUpdates();
+      if (ch) {
+        ch.send({ type: "broadcast", event: "cal_sync", payload: payload || { ts: Date.now() } });
+      }
+    } catch (e) {}
+  }
+
   return {
     getSession: getSession,
     signInWithDui: signInWithDui,
@@ -391,6 +448,9 @@ window.SistemaNI.api = (function () {
     deleteSolicitud: deleteSolicitud,
     fetchAnexos: fetchAnexos,
     uploadOptimizedAnexo: uploadOptimizedAnexo,
+    deleteAnexo: deleteAnexo,
+    subscribeLiveUpdates: subscribeLiveUpdates,
+    broadcastLiveUpdate: broadcastLiveUpdate,
     createEstructuraMember: createEstructuraMember,
     updateEstructuraMember: updateEstructuraMember,
     fetchInventoryItems: fetchInventoryItems,

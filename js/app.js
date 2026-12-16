@@ -77,6 +77,102 @@ window.SistemaNI = window.SistemaNI || {};
     renderCurrentTab();
   }
 
+  var calSeeded = false;
+  var knownCalVersions = {};
+
+  function ensureToastWrap() {
+    var wrap = document.getElementById("sni-toast-wrap");
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.id = "sni-toast-wrap";
+      wrap.className = "live-toast-wrap";
+      document.body.appendChild(wrap);
+    }
+    return wrap;
+  }
+
+  function playAlertTone() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      var ctx = new Ctx();
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.11);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.36);
+    } catch (e) {}
+  }
+
+  function showLiveCalendarToast(ev, kind) {
+    var wrap = ensureToastWrap();
+    var toast = document.createElement("div");
+    toast.className = "live-toast";
+    var label = kind === "new" ? "📅 Nuevo evento en Calendario" : "🔄 Entrega actualizada en Calendario";
+    toast.innerHTML =
+      '<div style="flex:1;">' +
+      '  <div style="font-size:11px;font-weight:800;color:#22d3ee;text-transform:uppercase;letter-spacing:0.04em;">' + label + "</div>" +
+      '  <div style="font-size:13px;font-weight:800;margin-top:3px;">' + utils.escapeHtml(ev.title) + "</div>" +
+      '  <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">' + new Date(ev.start_at).toLocaleString("es-SV", { dateStyle: "medium", timeStyle: "short" }) + " · " + utils.escapeHtml(ev.location_text) + "</div>" +
+      "</div>" +
+      '<button type="button" style="color:#94a3b8;font-weight:800;font-size:14px;padding:2px 6px;">✕</button>';
+    toast.querySelector("button").addEventListener("click", function () { toast.remove(); });
+    wrap.appendChild(toast);
+    setTimeout(function () { if (toast.parentNode) toast.remove(); }, 11000);
+  }
+
+  function detectCalendarChanges(events) {
+    var store = window.SistemaNI.safeStorage;
+    if (!calSeeded) {
+      try {
+        var saved = JSON.parse(store.getItem("sni_known_cal_versions") || "{}");
+        if (saved && typeof saved === "object") knownCalVersions = saved;
+      } catch (e) {}
+      if (Object.keys(knownCalVersions).length === 0) {
+        (events || []).forEach(function (ev) {
+          knownCalVersions[ev.id] = ev.start_at + "|" + (ev.sequence || 0) + "|" + ev.sync_status;
+        });
+        store.setItem("sni_known_cal_versions", JSON.stringify(knownCalVersions));
+        calSeeded = true;
+        return;
+      }
+      calSeeded = true;
+    }
+
+    var changed = [];
+    (events || []).forEach(function (ev) {
+      var sig = ev.start_at + "|" + (ev.sequence || 0) + "|" + ev.sync_status;
+      var prev = knownCalVersions[ev.id];
+      if (!prev && ev.sync_status !== "cancelado") {
+        changed.push({ ev: ev, kind: "new" });
+      } else if (prev && prev !== sig && ev.sync_status !== "cancelado") {
+        changed.push({ ev: ev, kind: "updated" });
+      }
+      knownCalVersions[ev.id] = sig;
+    });
+    store.setItem("sni_known_cal_versions", JSON.stringify(knownCalVersions));
+
+    if (changed.length > 0) {
+      playAlertTone();
+      changed.slice(0, 3).forEach(function (item) {
+        showLiveCalendarToast(item.ev, item.kind);
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          try {
+            new Notification((item.kind === "new" ? "📅 Nuevo evento: " : "🔄 Entrega actualizada: ") + item.ev.title, {
+              body: item.ev.location_text + "\nFecha: " + new Date(item.ev.start_at).toLocaleString("es-SV")
+            });
+          } catch (e) {}
+        }
+      });
+    }
+  }
+
   function refreshAllData() {
     if (!state.profile) {
       return Promise.all([
@@ -89,6 +185,7 @@ window.SistemaNI = window.SistemaNI || {};
         state.colonias = res[1];
         state.calendarEvents = res[2];
         state.estructura = res[3];
+        detectCalendarChanges(state.calendarEvents);
         renderCurrentTab();
       });
     }
@@ -109,6 +206,7 @@ window.SistemaNI = window.SistemaNI || {};
       state.allAnexos = res[4];
       state.inventoryItems = res[5];
       state.inventoryMovements = res[6];
+      detectCalendarChanges(state.calendarEvents);
       if (!state.reportSolId && state.solicitudes.length) {
         state.reportSolId = state.solicitudes[0].id;
       }
@@ -170,11 +268,21 @@ window.SistemaNI = window.SistemaNI || {};
           .then(refreshAllData);
       });
     },
+    openDeliverModal: function (item) {
+      if (!state.profile) return;
+      ui.openDeliverModal(state, item, function () {
+        return api.updateSolicitud(item.id, { status: "entregada" }).then(refreshAllData);
+      });
+    },
     moveStatus: function (item, nextStatus) {
       if (!state.profile || item.status === nextStatus) return;
       state.kanbanError = null;
       if (nextStatus === "en_proceso" && (item.status === "recibida" || !item.scheduled_delivery_at)) {
         handlers.openMoveToProcess(item, false);
+        return;
+      }
+      if (nextStatus === "entregada") {
+        handlers.openDeliverModal(item);
         return;
       }
       api.updateSolicitud(item.id, { status: nextStatus }).then(refreshAllData).catch(function (err) {
@@ -366,12 +474,18 @@ window.SistemaNI = window.SistemaNI || {};
   navCollapseBtn.addEventListener("click", function () { setNavbarCollapsed(true); });
   navExpandFab.addEventListener("click", function () { setNavbarCollapsed(false); });
 
-  // Refresco automático en vivo para vista pública y multi-usuario
+  // Suscripción en tiempo real + refresco rápido en vivo (iPhone / Android / Desktop)
+  api.subscribeLiveUpdates(function () {
+    if (!document.getElementById("modal-root").innerHTML) {
+      refreshAllData().catch(function () {});
+    }
+  });
+
   setInterval(function () {
     if (!document.getElementById("modal-root").innerHTML) {
       refreshAllData().catch(function () {});
     }
-  }, 25000);
+  }, 7000);
 
   window.addEventListener("focus", function () {
     if (!document.getElementById("modal-root").innerHTML) {
