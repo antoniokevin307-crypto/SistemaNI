@@ -28,10 +28,11 @@ window.SistemaNI = window.SistemaNI || {};
     superSubTab: "users",
     adminUsers: [],
     auditLogs: [],
-    strategicMetrics: null,
     geminiConfigured: false,
-    geminiText: null,
-    geminiBusy: false,
+    chatMessages: [],
+    chatBusy: false,
+    chatError: null,
+    iaMsg: null,
     superMsg: null,
     superErr: null,
     invMsg: null,
@@ -51,7 +52,7 @@ window.SistemaNI = window.SistemaNI || {};
   function syncTabFromHash() {
     var h = (window.location.hash || "").replace(/^#\/?/, "");
     var publicTabs = ["comunidades", "familias", "gis", "calendario", "estructura"];
-    var staffTabs = ["inventario", "reportes"];
+    var staffTabs = ["inventario", "reportes", "ia"];
     if (publicTabs.indexOf(h) !== -1) {
       state.activeTab = h;
     } else if (staffTabs.indexOf(h) !== -1 && state.profile) {
@@ -64,7 +65,7 @@ window.SistemaNI = window.SistemaNI || {};
   }
 
   function navigateTo(tab) {
-    if ((tab === "inventario" || tab === "reportes") && !state.profile) {
+    if ((tab === "inventario" || tab === "reportes" || tab === "ia") && !state.profile) {
       ui.openLoginModal(onLoginSuccess);
       return;
     }
@@ -111,6 +112,12 @@ window.SistemaNI = window.SistemaNI || {};
       if (!state.reportSolId && state.solicitudes.length) {
         state.reportSolId = state.solicitudes[0].id;
       }
+      if (state.profile.role === "superadmin") {
+        api.getGeminiStatus().then(function (st) {
+          state.geminiConfigured = Boolean(st && st.configured);
+          if (state.activeTab === "ia") renderCurrentTab();
+        }).catch(function () {});
+      }
       if (state.profile.role === "superadmin" && state.activeTab === "superadmin") {
         return loadSuperadminData().then(renderCurrentTab);
       }
@@ -122,15 +129,11 @@ window.SistemaNI = window.SistemaNI || {};
     if (!state.profile || state.profile.role !== "superadmin") return Promise.resolve();
     return Promise.all([
       api.superadminListUsers(),
-      api.fetchAuditLogs(150),
-      api.fetchStrategicMetrics(),
-      api.getGeminiStatus()
+      api.fetchAuditLogs(150)
     ])
       .then(function (res) {
         state.adminUsers = res[0];
         state.auditLogs = res[1];
-        state.strategicMetrics = res[2];
-        state.geminiConfigured = Boolean(res[3] && res[3].configured);
       })
       .catch(function (err) {
         state.superErr = err.message;
@@ -238,41 +241,54 @@ window.SistemaNI = window.SistemaNI || {};
         });
     },
     saveGeminiKey: function (key) {
-      state.superMsg = null;
-      state.superErr = null;
+      state.iaMsg = null;
+      state.chatError = null;
       api
         .setGeminiKey(key)
         .then(function (r) {
           state.geminiConfigured = Boolean(r && r.configured);
-          state.superMsg = state.geminiConfigured ? "Clave Gemini almacenada de forma segura en servidor." : "Clave Gemini eliminada.";
+          state.iaMsg = state.geminiConfigured ? "Clave Gemini almacenada de forma segura en servidor." : "Clave Gemini eliminada.";
           renderCurrentTab();
         })
         .catch(function (err) {
-          state.superErr = err.message;
+          state.chatError = err.message;
           renderCurrentTab();
         });
     },
-    runGemini: function () {
-      state.geminiBusy = true;
-      state.superErr = null;
+    clearChat: function () {
+      state.chatMessages = [];
+      state.chatError = null;
+      state.iaMsg = null;
       renderCurrentTab();
+    },
+    sendChatMessage: function (text) {
+      var trimmed = String(text || "").trim();
+      if (!trimmed || state.chatBusy || !state.profile) return;
+      var priorHistory = state.chatMessages.slice(-8).map(function (m) {
+        return { role: m.role, text: m.text };
+      });
+      state.chatMessages.push({ role: "user", text: trimmed });
+      state.chatBusy = true;
+      state.chatError = null;
+      state.iaMsg = null;
+      renderCurrentTab();
+
       api
-        .runGeminiAdvisor()
+        .askGeminiChat(trimmed, priorHistory)
         .then(function (r) {
-          state.geminiBusy = false;
+          state.chatBusy = false;
           if (!r.configured) {
-            state.superErr = "Configura una clave Gemini API gratuita primero.";
+            state.chatError = "No hay una clave Gemini API configurada en el servidor (debe configurarla un Superadmin).";
           } else if (r.text) {
-            state.geminiText = r.text;
+            state.chatMessages.push({ role: "model", text: r.text });
           } else {
-            state.superErr = r.error || "No se obtuvo respuesta de Gemini";
+            state.chatError = r.error || "No se obtuvo respuesta de Gemini.";
           }
-          return loadSuperadminData();
+          renderCurrentTab();
         })
-        .then(renderCurrentTab)
         .catch(function (err) {
-          state.geminiBusy = false;
-          state.superErr = err.message;
+          state.chatBusy = false;
+          state.chatError = err.message;
           renderCurrentTab();
         });
     }
@@ -297,6 +313,8 @@ window.SistemaNI = window.SistemaNI || {};
       ui.renderInventarioView(mainEl, state, handlers);
     } else if (state.activeTab === "reportes") {
       ui.renderReportsView(mainEl, state, handlers);
+    } else if (state.activeTab === "ia") {
+      ui.renderIaView(mainEl, state, handlers);
     } else if (state.activeTab === "superadmin") {
       if (!state.adminUsers.length && state.profile && state.profile.role === "superadmin") {
         loadSuperadminData().then(function () {
@@ -364,6 +382,10 @@ window.SistemaNI = window.SistemaNI || {};
   document.getElementById("logout-btn").addEventListener("click", function () {
     api.signOut().then(function () {
       state.profile = null;
+      state.chatMessages = [];
+      state.chatError = null;
+      state.iaMsg = null;
+      state.geminiConfigured = false;
       syncTabFromHash();
       refreshAllData();
     });

@@ -341,6 +341,39 @@ window.SistemaNI.api = (function () {
     });
   }
 
+  function askGeminiChat(question, history) {
+    return client
+      .rpc("ask_gemini_chat", {
+        p_question: question,
+        p_history: Array.isArray(history) ? history : []
+      })
+      .then(unwrap)
+      .then(function (startRes) {
+        if (!startRes.configured || !startRes.request_id) {
+          return { configured: false, text: null };
+        }
+        var attempts = 0;
+        function poll() {
+          attempts += 1;
+          return new Promise(function (resolve) { setTimeout(resolve, 900); })
+            .then(function () {
+              return client.rpc("poll_gemini_chat", { p_request_id: startRes.request_id }).then(unwrap);
+            })
+            .then(function (res) {
+              if (res.ready) {
+                if (res.ok && res.text) return { configured: true, text: res.text };
+                return { configured: true, text: null, error: res.error || "No se recibió respuesta de Gemini" };
+              }
+              if (attempts >= 18) {
+                return { configured: true, text: null, error: "Tiempo de espera agotado consultando Gemini" };
+              }
+              return poll();
+            });
+        }
+        return poll();
+      });
+  }
+
   return {
     getSession: getSession,
     signInWithDui: signInWithDui,
@@ -374,6 +407,7 @@ window.SistemaNI.api = (function () {
     fetchStrategicMetrics: fetchStrategicMetrics,
     getGeminiStatus: getGeminiStatus,
     setGeminiKey: setGeminiKey,
-    runGeminiAdvisor: runGeminiAdvisor
+    runGeminiAdvisor: runGeminiAdvisor,
+    askGeminiChat: askGeminiChat
   };
 })();

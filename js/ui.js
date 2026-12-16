@@ -42,6 +42,7 @@ window.SistemaNI.ui = (function () {
     if (isStaff) {
       tabs.push({ id: "inventario", label: "Inventario" });
       tabs.push({ id: "reportes", label: "Reportes" });
+      tabs.push({ id: "ia", label: "✨ IA" });
     }
     if (isStaff && state.profile.role === "superadmin") {
       tabs.push({ id: "superadmin", label: "Panel Superadmin" });
@@ -1032,19 +1033,17 @@ window.SistemaNI.ui = (function () {
     var sub = state.superSubTab || "users";
     var users = state.adminUsers || [];
     var logs = state.auditLogs || [];
-    var metrics = state.strategicMetrics;
 
     var html =
       '<div class="glass panel">' +
       '  <div class="section-header">' +
       "    <div>" +
       '      <h1 style="font-size:22px;font-weight:800;">Panel Superadmin</h1>' +
-      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Administradores ilimitados, auditoría inmutable e inteligencia estratégica territorial</p>' +
+      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Administradores ilimitados y registro inmutable de auditoría</p>' +
       "    </div>" +
       '    <div class="pill-group">' +
       '      <button type="button" data-super-tab="users" class="pill-btn ' + (sub === "users" ? "active" : "") + '">Administradores (' + users.length + ")</button>" +
       '      <button type="button" data-super-tab="audit" class="pill-btn ' + (sub === "audit" ? "active" : "") + '">Auditoría (' + logs.length + ")</button>" +
-      '      <button type="button" data-super-tab="ia" class="pill-btn ' + (sub === "ia" ? "active" : "") + '">✨ IA Estratégica</button>' +
       "    </div>" +
       "  </div>" +
       (state.superMsg ? '<div class="alert alert-success" style="margin-top:12px;">' + utils.escapeHtml(state.superMsg) + "</div>" : "") +
@@ -1110,60 +1109,6 @@ window.SistemaNI.ui = (function () {
               '<td style="font-weight:700;">' + utils.escapeHtml(log.actor_name || "Sistema") + ' <span style="color:#94a3b8;font-weight:600;">(' + utils.escapeHtml(log.actor_dui_masked || "---") + ")</span></td>" +
               '<td><span class="badge" style="background:rgba(15,23,42,0.06);color:#334155;">' + utils.escapeHtml(log.action) + "</span></td>" +
               "<td>" + utils.escapeHtml(log.summary) + "</td>" +
-              "</tr>"
-            );
-          })
-          .join("") +
-        "      </tbody>" +
-        "    </table>" +
-        "  </div>" +
-        "</div>";
-    } else if (sub === "ia") {
-      var sectors = (metrics && metrics.sectors) || [];
-      html +=
-        '<div class="glass panel">' +
-        '  <div class="section-header">' +
-        "    <div>" +
-        '      <h2 style="font-size:18px;font-weight:800;">Motor de Recomendación Estratégica (PostGIS + Gemini)</h2>' +
-        '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Evalúa cobertura territorial, centros de votación rezagados y sobreconcentración mensual</p>' +
-        "    </div>" +
-        '    <button id="btn-run-gemini" type="button" class="btn btn-emerald" ' + (state.geminiBusy ? "disabled" : "") + ">" +
-        (state.geminiBusy ? "Consultando Gemini..." : "✨ Generar Diagnóstico con Gemini") +
-        "</button>" +
-        "  </div>" +
-        (state.geminiText
-          ? '<div class="alert alert-success" style="margin-top:14px;white-space:pre-wrap;font-size:12.5px;">' + utils.escapeHtml(state.geminiText) + "</div>"
-          : "") +
-        '  <form id="form-gemini-key" class="sub-card" style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
-        '    <span style="font-size:12px;font-weight:700;">Estado Gemini API: ' + (state.geminiConfigured ? "✅ Configurada en servidor (segura)" : "Sin clave") + "</span>" +
-        '    <input id="input-gemini-key" type="password" class="input-glass" style="flex:1;min-width:200px;" placeholder="Actualizar GEMINI_API_KEY (opcional)..." />' +
-        '    <button type="submit" class="btn btn-primary">Guardar Clave</button>' +
-        "  </form>" +
-        "</div>" +
-        '<div class="glass panel">' +
-        '  <h3 class="field-label" style="font-size:13px;margin-bottom:12px;">Ranking Estratégico por Sector (Santiago de María)</h3>' +
-        '  <div class="table-wrap">' +
-        "    <table>" +
-        "      <thead><tr><th>Sector / Colonia</th><th>Puntaje IA</th><th>Entregas 30d</th><th>Días sin visita</th><th>Centro Votación</th><th>Recomendación</th></tr></thead>" +
-        "      <tbody>" +
-        sectors
-          .map(function (sec) {
-            var over = sec.last_30d_count >= 5;
-            var high = sec.priority_score >= 45 && !over;
-            return (
-              "<tr>" +
-              '<td style="font-weight:800;">' + utils.escapeHtml(sec.name) + ' <span style="font-size:10px;color:#94a3b8;text-transform:uppercase;">' + utils.escapeHtml(sec.sector_type) + "</span></td>" +
-              '<td style="font-weight:800;color:#0891b2;">' + sec.priority_score + "</td>" +
-              '<td style="font-weight:800;color:' + (over ? "#ef4444" : "#334155") + ';">' + sec.last_30d_count + "</td>" +
-              "<td>" + sec.days_since_last + " d</td>" +
-              "<td>" + utils.escapeHtml(sec.has_voting_center ? sec.voting_center_name || "Sí" : "—") + "</td>" +
-              "<td>" +
-              (over
-                ? '<span class="badge badge-rojo">Concentración Alta · Equilibrar</span>'
-                : high
-                  ? '<span class="badge badge-verde">Prioritario · Expandir Cobertura</span>'
-                  : '<span class="badge badge-sky">Cobertura Estable</span>') +
-              "</td>" +
               "</tr>"
             );
           })
@@ -1240,12 +1185,120 @@ window.SistemaNI.ui = (function () {
         });
       });
     }
+  }
 
-    if (sub === "ia") {
-      document.getElementById("btn-run-gemini").addEventListener("click", handlers.runGemini);
-      document.getElementById("form-gemini-key").addEventListener("submit", function (e) {
+  function renderIaView(container, state, handlers) {
+    if (!state.profile) {
+      container.innerHTML = '<div class="glass panel alert alert-danger">Inicia sesión como Administrador o Superadmin para acceder al Asistente IA.</div>';
+      return;
+    }
+
+    var msgs = state.chatMessages || [];
+    var quickPrompts = [
+      "¿Qué solicitud de comunidad o familia nos conviene priorizar hoy según inventario, semáforos y votos?",
+      "Compara nuestras solicitudes recibidas y en proceso contra el stock actual de inventario.",
+      "¿Qué colonias, barrios o cantones con centro de votación están descuidados y debemos atender primero?",
+      "Resume las actividades próximas del calendario y dime dónde hay solapamiento o concentración alta."
+    ];
+
+    var stockBadge = (state.inventoryItems || [])
+      .slice(0, 5)
+      .map(function (it) { return it.name + ": " + it.stock + " " + it.unit; })
+      .join(" · ");
+
+    container.innerHTML =
+      '<div class="glass panel">' +
+      '  <div class="section-header">' +
+      "    <div>" +
+      '      <h1 style="font-size:22px;font-weight:800;">✨ Asistente Estratégico IA (Gemini)</h1>' +
+      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Acceso en vivo a todas las solicitudes (comunidades y familias), inventario, mapa de colonias, semáforos, calendario y estructura</p>' +
+      "    </div>" +
+      '    <div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+      '      <button type="button" id="btn-ia-clear" class="btn btn-soft" ' + (msgs.length && !state.chatBusy ? "" : "disabled") + ">Limpiar Chat</button>" +
+      "    </div>" +
+      "  </div>" +
+      '  <div class="alert alert-info" style="margin-top:12px;font-size:11.5px;">' +
+      "    <strong>Contexto en vivo conectado:</strong> " +
+      state.solicitudes.length + " solicitudes · " +
+      (state.calendarEvents || []).length + " eventos de calendario · " +
+      (state.colonias || []).length + " sectores · " +
+      (stockBadge ? "Inventario [" + utils.escapeHtml(stockBadge) + "]" : "Sin inventario") +
+      "  </div>" +
+      (state.iaMsg ? '<div class="alert alert-success" style="margin-top:10px;">' + utils.escapeHtml(state.iaMsg) + "</div>" : "") +
+      (state.chatError ? '<div class="alert alert-danger" style="margin-top:10px;">' + utils.escapeHtml(state.chatError) + "</div>" : "") +
+      "</div>" +
+      '<div class="glass panel">' +
+      '  <div class="field-label" style="margin-bottom:8px;">Preguntas Estratégicas Rápidas</div>' +
+      '  <div class="chat-chips">' +
+      quickPrompts
+        .map(function (q, idx) {
+          return '<button type="button" class="chat-chip" data-ia-prompt="' + idx + '"' + (state.chatBusy ? " disabled" : "") + ">" + utils.escapeHtml(q) + "</button>";
+        })
+        .join("") +
+      "  </div>" +
+      '  <div id="ia-chat-scroll" class="chat-messages">' +
+      (msgs.length === 0
+        ? '<div style="margin:auto;text-align:center;max-width:520px;color:#475569;padding:24px 10px;">' +
+          '  <div style="font-size:28px;margin-bottom:8px;">✨</div>' +
+          '  <div style="font-size:15px;font-weight:800;color:#0f172a;">Pregunta cualquier decisión estratégica de Santiago de María</div>' +
+          '  <p style="font-size:12.5px;margin-top:6px;">Cada consulta lee automáticamente las últimas actas agregadas al instante, las existencias reales en inventario, el semáforo de 30 días, centros de votación y actividades en calendario.</p>' +
+          "</div>"
+        : msgs
+            .map(function (m) {
+              var isUser = m.role === "user";
+              return (
+                '<div class="chat-bubble ' + (isUser ? "chat-bubble-user" : "chat-bubble-ai") + '">' +
+                '  <div class="chat-meta">' + (isUser ? utils.escapeHtml(state.profile.full_name) : "Gemini IA · Sistema NI") + "</div>" +
+                utils.escapeHtml(m.text) +
+                "</div>"
+              );
+            })
+            .join("")) +
+      (state.chatBusy
+        ? '<div class="chat-bubble chat-bubble-ai"><div class="chat-meta">Gemini IA · Sistema NI</div>Consultando todo el sistema en tiempo real y evaluando estrategia...</div>'
+        : "") +
+      "  </div>" +
+      '  <form id="form-ia-chat" class="chat-input-row">' +
+      '    <input id="input-ia-msg" type="text" class="input-glass" placeholder="Pregunta sobre inventario, prioridades entre proyectos, colonias descuidadas o eventos..." ' + (state.chatBusy ? "disabled" : "") + ' required />' +
+      '    <button type="submit" class="btn btn-primary" ' + (state.chatBusy ? "disabled" : "") + ">" + (state.chatBusy ? "Pensando..." : "Enviar") + "</button>" +
+      "  </form>" +
+      (state.profile.role === "superadmin"
+        ? '<form id="form-gemini-key-ia" class="sub-card" style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' +
+          '  <span style="font-size:11.5px;font-weight:700;">Gemini API (Superadmin): ' + (state.geminiConfigured ? "✅ Conectada en servidor" : "⚠️ Sin clave") + "</span>" +
+          '  <input id="input-gemini-key-ia" type="password" class="input-glass" style="flex:1;min-width:200px;" placeholder="Actualizar GEMINI_API_KEY (opcional)..." />' +
+          '  <button type="submit" class="btn btn-soft">Guardar Clave</button>' +
+          "</form>"
+        : "") +
+      "</div>";
+
+    var scrollBox = document.getElementById("ia-chat-scroll");
+    if (scrollBox) scrollBox.scrollTop = scrollBox.scrollHeight;
+
+    document.getElementById("btn-ia-clear").addEventListener("click", function () {
+      handlers.clearChat();
+    });
+
+    container.querySelectorAll("[data-ia-prompt]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var idx = Number(btn.getAttribute("data-ia-prompt"));
+        if (quickPrompts[idx]) handlers.sendChatMessage(quickPrompts[idx]);
+      });
+    });
+
+    document.getElementById("form-ia-chat").addEventListener("submit", function (e) {
+      e.preventDefault();
+      var inp = document.getElementById("input-ia-msg");
+      var text = inp.value.trim();
+      if (!text) return;
+      inp.value = "";
+      handlers.sendChatMessage(text);
+    });
+
+    var keyForm = document.getElementById("form-gemini-key-ia");
+    if (keyForm) {
+      keyForm.addEventListener("submit", function (e) {
         e.preventDefault();
-        handlers.saveGeminiKey(document.getElementById("input-gemini-key").value);
+        handlers.saveGeminiKey(document.getElementById("input-gemini-key-ia").value);
       });
     }
   }
@@ -2116,6 +2169,7 @@ window.SistemaNI.ui = (function () {
     renderEstructuraView: renderEstructuraView,
     renderInventarioView: renderInventarioView,
     renderReportsView: renderReportsView,
+    renderIaView: renderIaView,
     renderSuperadminView: renderSuperadminView,
     openSolicitudModal: openSolicitudModal,
     openMoveToProcessModal: openMoveToProcessModal
