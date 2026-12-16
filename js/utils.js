@@ -90,6 +90,71 @@ window.SistemaNI.utils = (function () {
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
   }
 
+  function formatDateTime12h(iso, dateStyle) {
+    if (!iso) return "—";
+    return new Date(iso).toLocaleString("es-SV", {
+      dateStyle: dateStyle || "medium",
+      timeStyle: "short",
+      hour12: true
+    });
+  }
+
+  function formatDateOnly(iso) {
+    if (!iso) return "—";
+    return new Date(iso).toLocaleDateString("es-SV", {
+      year: "numeric",
+      month: "short",
+      day: "numeric"
+    });
+  }
+
+  function render12hPickerHtml(prefix, isoValue, defaultTomorrow) {
+    var d = isoValue ? new Date(isoValue) : (defaultTomorrow ? new Date(Date.now() + 86400000) : null);
+    function pad(n) { return String(n).padStart(2, "0"); }
+    var dateVal = d ? d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) : "";
+    var h24 = d ? d.getHours() : 9;
+    var ampm = h24 >= 12 ? "PM" : "AM";
+    var h12 = h24 % 12 || 12;
+    var minVal = d ? d.getMinutes() : 0;
+
+    var hourOpts = "";
+    for (var h = 1; h <= 12; h++) {
+      hourOpts += '<option value="' + h + '" ' + (h === h12 ? "selected" : "") + ">" + pad(h) + "</option>";
+    }
+    var minOpts = "";
+    for (var m = 0; m < 60; m++) {
+      minOpts += '<option value="' + m + '" ' + (m === minVal ? "selected" : "") + ">" + pad(m) + "</option>";
+    }
+
+    return (
+      '<div style="display:grid;grid-template-columns:1.35fr 0.7fr 0.7fr 0.78fr;gap:6px;">' +
+      '  <input id="' + prefix + '-date" type="date" class="input-glass" value="' + dateVal + '" />' +
+      '  <select id="' + prefix + '-hour" class="input-glass" aria-label="Hora">' + hourOpts + "</select>" +
+      '  <select id="' + prefix + '-min" class="input-glass" aria-label="Minutos">' + minOpts + "</select>" +
+      '  <select id="' + prefix + '-ampm" class="input-glass" aria-label="AM o PM">' +
+      '    <option value="AM" ' + (ampm === "AM" ? "selected" : "") + ">a. m.</option>" +
+      '    <option value="PM" ' + (ampm === "PM" ? "selected" : "") + ">p. m.</option>" +
+      "  </select>" +
+      "</div>"
+    );
+  }
+
+  function read12hPickerIso(prefix) {
+    var dEl = document.getElementById(prefix + "-date");
+    var hEl = document.getElementById(prefix + "-hour");
+    var mEl = document.getElementById(prefix + "-min");
+    var apEl = document.getElementById(prefix + "-ampm");
+    if (!dEl || !dEl.value) return "";
+    var parts = dEl.value.split("-");
+    if (parts.length !== 3) return "";
+    var h12 = Number(hEl ? hEl.value : 9) || 9;
+    var min = Number(mEl ? mEl.value : 0) || 0;
+    var ampm = apEl ? apEl.value : "AM";
+    var h24 = ampm === "PM" ? (h12 === 12 ? 12 : h12 + 12) : (h12 === 12 ? 0 : h12);
+    var dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), h24, min, 0);
+    return isNaN(dt.getTime()) ? "" : dt.toISOString();
+  }
+
   function optimizeImage(file, maxDim, quality) {
     maxDim = maxDim || 1280;
     quality = quality || 0.78;
@@ -205,6 +270,10 @@ window.SistemaNI.utils = (function () {
     formatLiveTimer: formatLiveTimer,
     formatMaterials: formatMaterials,
     toLocalDatetimeInput: toLocalDatetimeInput,
+    formatDateTime12h: formatDateTime12h,
+    formatDateOnly: formatDateOnly,
+    render12hPickerHtml: render12hPickerHtml,
+    read12hPickerIso: read12hPickerIso,
     optimizeImage: optimizeImage,
     downloadIcs: downloadIcs,
     buildGoogleCalendarUrl: buildGoogleCalendarUrl

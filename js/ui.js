@@ -254,7 +254,7 @@ window.SistemaNI.ui = (function () {
             '  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.25);font-size:11px;font-weight:700;color:#475569;">' +
             '    <span>⏱ <span data-timer-id="' + item.id + '">' + timer + "</span></span>" +
             (item.scheduled_delivery_at
-              ? '<span style="color:#0891b2;">📅 ' + new Date(item.scheduled_delivery_at).toLocaleDateString("es-SV") + "</span>"
+              ? '<span style="color:#0891b2;">📅 ' + utils.formatDateOnly(item.scheduled_delivery_at) + "</span>"
               : "") +
             "  </div>" +
             (canEdit && col.id === "recibida"
@@ -375,7 +375,7 @@ window.SistemaNI.ui = (function () {
       "      <div><strong>Materiales:</strong> " + utils.escapeHtml(utils.formatMaterials(s)) + "</div>" +
       (s.is_voting_center ? "<div><strong>Centro de Votación beneficiado:</strong> " + utils.escapeHtml(s.voting_center_name || "Sí") + "</div>" : "") +
       (s.gestor_nombre ? "<div><strong>Gestionado por:</strong> " + utils.escapeHtml(s.gestor_nombre) + "</div>" : "") +
-      (s.scheduled_delivery_at ? "<div><strong>Entrega programada:</strong> " + new Date(s.scheduled_delivery_at).toLocaleString("es-SV") + "</div>" : "") +
+      (s.scheduled_delivery_at ? "<div><strong>Entrega programada:</strong> " + utils.formatDateTime12h(s.scheduled_delivery_at) + "</div>" : "") +
       "    </div>" +
       "  </div>" +
       "</div>";
@@ -538,7 +538,7 @@ window.SistemaNI.ui = (function () {
                 '      <span class="badge ' + (evConnected ? "badge-verde" : "badge-sky") + '">' + (evConnected ? "CONECTADO · " : "") + utils.escapeHtml(ev.sync_status.toUpperCase()) + "</span>" +
                 "    </div>" +
                 '    <h3 style="font-size:15px;font-weight:800;">' + utils.escapeHtml(ev.title) + "</h3>" +
-                '    <p style="font-size:12px;font-weight:700;color:#475569;margin-top:3px;">' + new Date(ev.start_at).toLocaleString("es-SV", { dateStyle: "full", timeStyle: "short" }) + "</p>" +
+                '    <p style="font-size:12px;font-weight:700;color:#475569;margin-top:3px;">' + utils.formatDateTime12h(ev.start_at, "full") + "</p>" +
                 '    <p style="font-size:12px;color:#64748b;margin-top:2px;">📍 ' + utils.escapeHtml(ev.location_text) + "</p>" +
                 '    <pre style="white-space:pre-wrap;font-family:inherit;font-size:11.5px;background:rgba(255,255,255,0.75);padding:10px;border-radius:12px;margin-top:8px;color:#334155;">' + utils.escapeHtml(ev.description) + "</pre>" +
                 "  </div>" +
@@ -795,7 +795,7 @@ window.SistemaNI.ui = (function () {
               var unit = (mv.inventory_items && mv.inventory_items.unit) || "";
               return (
                 "<tr>" +
-                '<td style="white-space:nowrap;color:#64748b;">' + new Date(mv.created_at).toLocaleString("es-SV") + "</td>" +
+                '<td style="white-space:nowrap;color:#64748b;">' + utils.formatDateTime12h(mv.created_at) + "</td>" +
                 '<td style="font-weight:800;">' + utils.escapeHtml(itemName) + "</td>" +
                 '<td><span class="badge ' + (mv.movement_type === "ingreso" ? "badge-verde" : "badge-rojo") + '">' + mv.movement_type.toUpperCase() + "</span></td>" +
                 '<td style="font-weight:800;">' + (mv.movement_type === "ingreso" ? "+" : "-") + mv.quantity + " " + utils.escapeHtml(unit) + "</td>" +
@@ -1123,7 +1123,7 @@ window.SistemaNI.ui = (function () {
               '      <span class="badge ' + (u.role === "superadmin" ? "badge-dark" : "badge-sky") + '">' + utils.escapeHtml(u.role.toUpperCase()) + "</span>" +
               '      <span class="badge ' + (u.is_active ? "badge-verde" : "badge-rojo") + '">' + (u.is_active ? "Activo" : "Desactivado") + "</span>" +
               "    </div>" +
-              '    <p style="font-size:11.5px;color:#64748b;font-weight:600;margin-top:4px;">DUI: ' + utils.escapeHtml(u.dui_masked) + (u.phone ? " · Tel: " + utils.escapeHtml(u.phone) : "") + " · Último acceso: " + (u.last_login_at ? new Date(u.last_login_at).toLocaleString("es-SV") : "Nunca") + "</p>" +
+              '    <p style="font-size:11.5px;color:#64748b;font-weight:600;margin-top:4px;">DUI: ' + utils.escapeHtml(u.dui_masked) + (u.phone ? " · Tel: " + utils.escapeHtml(u.phone) : "") + " · Último acceso: " + (u.last_login_at ? utils.formatDateTime12h(u.last_login_at) : "Nunca") + "</p>" +
               "  </div>" +
               '  <div style="display:flex;gap:8px;">' +
               '    <button type="button" data-edit-user="' + u.id + '" class="btn btn-soft">Editar</button>' +
@@ -1151,7 +1151,7 @@ window.SistemaNI.ui = (function () {
           .map(function (log) {
             return (
               "<tr>" +
-              '<td style="white-space:nowrap;color:#64748b;font-weight:600;">' + new Date(log.created_at).toLocaleString("es-SV") + "</td>" +
+              '<td style="white-space:nowrap;color:#64748b;font-weight:600;">' + utils.formatDateTime12h(log.created_at) + "</td>" +
               '<td style="font-weight:700;">' + utils.escapeHtml(log.actor_name || "Sistema") + ' <span style="color:#94a3b8;font-weight:600;">(' + utils.escapeHtml(log.actor_dui_masked || "---") + ")</span></td>" +
               '<td><span class="badge" style="background:rgba(15,23,42,0.06);color:#334155;">' + utils.escapeHtml(log.action) + "</span></td>" +
               "<td>" + utils.escapeHtml(log.summary) + "</td>" +
@@ -1615,11 +1615,13 @@ window.SistemaNI.ui = (function () {
           "        </div>"
         : '        <div class="alert alert-info" style="padding:10px 12px;">Estado inicial: <strong>RECIBIDA</strong> · El semáforo de 30 días iniciará desde la fecha y hora de recepción del acta.</div>') +
       '          <div id="step5-received-wrap">' +
-      '            <label class="field-label">Fecha y hora de recepción del acta (para el Semáforo 30d) *</label>' +
-      '            <input id="sol-received" type="datetime-local" class="input-glass" value="' + utils.toLocalDatetimeInput(existing ? existing.received_at : new Date().toISOString()) + '" />' +
+      '            <label class="field-label">Fecha y hora de recepción del acta (12h a. m. / p. m.) *</label>' +
+      utils.render12hPickerHtml("sol-received", existing ? existing.received_at : new Date().toISOString(), false) +
       "          </div>" +
       '          <div id="step5-delivery-wrap" class="hidden" style="display:flex;flex-direction:column;gap:8px;">' +
-      '            <div><label class="field-label">Fecha y hora programada de entrega (alarma 5h antes) *</label><input id="sol-sched" type="datetime-local" class="input-glass" value="' + (existing && existing.scheduled_delivery_at ? utils.toLocalDatetimeInput(existing.scheduled_delivery_at) : "") + '" /></div>' +
+      '            <div><label class="field-label">Fecha y hora programada de entrega (12h · alarma 5h antes) *</label>' +
+      utils.render12hPickerHtml("sol-sched", existing && existing.scheduled_delivery_at ? existing.scheduled_delivery_at : "", false) +
+      "            </div>" +
       '            <div class="alert alert-success">' +
       '              <div class="field-label" style="color:#065f46;">Verificación Obligatoria · Sara Zelaya *</div>' +
       '              <p style="font-size:11px;margin-bottom:8px;">Confirma si Sara Zelaya asistirá o participa en esta entrega programada.</p>' +
@@ -2130,8 +2132,8 @@ window.SistemaNI.ui = (function () {
         return;
       }
 
-      var receivedVal = document.getElementById("sol-received").value;
-      var schedVal = document.getElementById("sol-sched").value;
+      var receivedVal = utils.read12hPickerIso("sol-received");
+      var schedVal = utils.read12hPickerIso("sol-sched");
       var postponedVal = document.getElementById("sol-postponed").checked;
 
       if (statusVal === "recibida" && !receivedVal) {
@@ -2201,8 +2203,8 @@ window.SistemaNI.ui = (function () {
         adult_voters_count: famVotos,
         sara_zelaya_verified: statusVal === "en_proceso" ? (saraChoice !== "unset") : (existing ? Boolean(existing.sara_zelaya_verified) : false),
         sara_zelaya_present: statusVal === "en_proceso" ? (saraChoice === "si") : (existing ? Boolean(existing.sara_zelaya_present) : false),
-        received_at: receivedVal ? new Date(receivedVal).toISOString() : new Date().toISOString(),
-        scheduled_delivery_at: statusVal === "en_proceso" && schedVal ? new Date(schedVal).toISOString() : (existing ? existing.scheduled_delivery_at : null),
+        received_at: receivedVal || new Date().toISOString(),
+        scheduled_delivery_at: statusVal === "en_proceso" && schedVal ? schedVal : (existing ? existing.scheduled_delivery_at : null),
         assigned_responsible: gNombre,
         is_postponed: statusVal === "en_proceso" ? postponedVal : false,
         beneficiary_full_name: benefName || gNombre,
@@ -2241,7 +2243,7 @@ window.SistemaNI.ui = (function () {
       "    </div>" +
       '    <form id="mp-form" style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">' +
       '      <div class="alert alert-info" style="padding:9px 12px;">👤 <strong>Responsable (Gestor):</strong> ' + utils.escapeHtml(respName) + "</div>" +
-      '      <div><label class="field-label">' + (isPostpone ? "Nueva Fecha y Hora de Entrega *" : "Fecha y Hora de Entrega *") + '</label><input id="mp-date" type="datetime-local" required class="input-glass" value="' + utils.toLocalDatetimeInput(solicitud.scheduled_delivery_at) + '" /></div>' +
+      '      <div><label class="field-label">' + (isPostpone ? "Nueva Fecha y Hora de Entrega (12h a. m. / p. m.) *" : "Fecha y Hora de Entrega (12h a. m. / p. m.) *") + "</label>" + utils.render12hPickerHtml("mp-date", solicitud.scheduled_delivery_at, true) + "</div>" +
       '      <div class="alert alert-success">' +
       '        <div class="field-label" style="color:#065f46;">Verificación Obligatoria · Sara Zelaya *</div>' +
       '        <p style="font-size:11px;margin-bottom:8px;">Confirma si Sara Zelaya asistirá o participa en esta entrega antes de programar.</p>' +
@@ -2250,7 +2252,7 @@ window.SistemaNI.ui = (function () {
       '          <button type="button" id="mp-sara-no" class="btn ' + (mpSaraChoice === "no" ? "btn-primary" : "btn-soft") + '">No asiste</button>' +
       "        </div>" +
       "      </div>" +
-      '      <div class="alert alert-info">🔔 Al guardar se ' + (isPostpone ? "actualizará el evento como pospuesto en el calendario" : "creará automáticamente el evento en el calendario") + ' con <strong>alarma crítica 5 horas antes</strong>.</div>' +
+      '      <div class="alert alert-info">🔔 Al guardar se ' + (isPostpone ? "eliminará el evento del día anterior, se avisará del cambio y se creará el nuevo evento pospuesto" : "creará automáticamente el evento en el calendario") + ' con <strong>alarma crítica 5 horas antes</strong>.</div>' +
       '      <div id="mp-err" class="alert alert-danger hidden"></div>' +
       '      <div style="display:flex;justify-content:flex-end;gap:8px;">' +
       '        <button type="button" id="mp-cancel" class="btn btn-soft">Cancelar</button>' +
@@ -2284,10 +2286,16 @@ window.SistemaNI.ui = (function () {
         er.classList.remove("hidden");
         return;
       }
+      var pickedIso = utils.read12hPickerIso("mp-date");
+      if (!pickedIso) {
+        er.textContent = "Selecciona la fecha y hora de entrega.";
+        er.classList.remove("hidden");
+        return;
+      }
       var saveBtn = document.getElementById("mp-save");
       saveBtn.disabled = true;
       onConfirm({
-        scheduled_delivery_at: new Date(document.getElementById("mp-date").value).toISOString(),
+        scheduled_delivery_at: pickedIso,
         sara_zelaya_present: mpSaraChoice === "si"
       })
         .then(close)
@@ -2495,9 +2503,9 @@ window.SistemaNI.ui = (function () {
       '      <div class="sub-card">' +
       '        <div class="field-label">Línea de Tiempo</div>' +
       '        <div class="grid-3" style="font-size:12px;font-weight:700;color:#334155;">' +
-      "          <div>📥 Recibida: " + new Date(s.received_at).toLocaleString("es-SV") + "</div>" +
-      "          <div>📅 Programada: " + (s.scheduled_delivery_at ? new Date(s.scheduled_delivery_at).toLocaleString("es-SV") : "—") + "</div>" +
-      "          <div>✅ Entregada: " + (s.delivered_at ? new Date(s.delivered_at).toLocaleString("es-SV") : "—") + " (⏱ " + dur + ")</div>" +
+      "          <div>📥 Recibida: " + utils.formatDateTime12h(s.received_at) + "</div>" +
+      "          <div>📅 Programada: " + (s.scheduled_delivery_at ? utils.formatDateTime12h(s.scheduled_delivery_at) : "—") + "</div>" +
+      "          <div>✅ Entregada: " + (s.delivered_at ? utils.formatDateTime12h(s.delivered_at) : "—") + " (⏱ " + dur + ")</div>" +
       "        </div>" +
       (pii.notes ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.2);font-size:12px;color:#475569;"><strong>Observaciones:</strong> ' + utils.escapeHtml(pii.notes) + "</div>" : "") +
       "      </div>" +

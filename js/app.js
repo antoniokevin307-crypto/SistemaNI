@@ -114,17 +114,29 @@ window.SistemaNI = window.SistemaNI || {};
     var wrap = ensureToastWrap();
     var toast = document.createElement("div");
     toast.className = "live-toast";
-    var label = kind === "new" ? "📅 Nuevo evento en Calendario" : "🔄 Entrega actualizada en Calendario";
+    var label = "📅 Nuevo evento en Calendario";
+    var accent = "#22d3ee";
+    if (kind === "cancelled") {
+      label = "🗑️ Eliminado de fecha anterior (pospuesto)";
+      accent = "#fb7185";
+      toast.style.borderColor = "rgba(251, 113, 133, 0.7)";
+    } else if (kind === "postponed") {
+      label = "🔄📅 Evento POSPUESTO · Nueva fecha";
+      accent = "#fbbf24";
+      toast.style.borderColor = "rgba(251, 191, 36, 0.75)";
+    } else if (kind === "updated") {
+      label = "🔄 Entrega actualizada en Calendario";
+    }
     toast.innerHTML =
       '<div style="flex:1;">' +
-      '  <div style="font-size:11px;font-weight:800;color:#22d3ee;text-transform:uppercase;letter-spacing:0.04em;">' + label + "</div>" +
+      '  <div style="font-size:11px;font-weight:800;color:' + accent + ';text-transform:uppercase;letter-spacing:0.04em;">' + label + "</div>" +
       '  <div style="font-size:13px;font-weight:800;margin-top:3px;">' + utils.escapeHtml(ev.title) + "</div>" +
-      '  <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">' + new Date(ev.start_at).toLocaleString("es-SV", { dateStyle: "medium", timeStyle: "short" }) + " · " + utils.escapeHtml(ev.location_text) + "</div>" +
+      '  <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">' + utils.formatDateTime12h(ev.start_at, "full") + " · " + utils.escapeHtml(ev.location_text) + "</div>" +
       "</div>" +
       '<button type="button" style="color:#94a3b8;font-weight:800;font-size:14px;padding:2px 6px;">✕</button>';
     toast.querySelector("button").addEventListener("click", function () { toast.remove(); });
     wrap.appendChild(toast);
-    setTimeout(function () { if (toast.parentNode) toast.remove(); }, 11000);
+    setTimeout(function () { if (toast.parentNode) toast.remove(); }, 13000);
   }
 
   function detectCalendarChanges(events) {
@@ -145,30 +157,46 @@ window.SistemaNI = window.SistemaNI || {};
       calSeeded = true;
     }
 
-    var changed = [];
+    var cancelledList = [];
+    var activeList = [];
     (events || []).forEach(function (ev) {
       var sig = ev.start_at + "|" + (ev.sequence || 0) + "|" + ev.sync_status;
       var prev = knownCalVersions[ev.id];
-      if (!prev && ev.sync_status !== "cancelado") {
-        changed.push({ ev: ev, kind: "new" });
+      var prevWasCancelled = prev && prev.slice(-10) === "|cancelado";
+      if (prev && !prevWasCancelled && ev.sync_status === "cancelado") {
+        cancelledList.push({ ev: ev, kind: "cancelled" });
+      } else if (!prev && ev.sync_status !== "cancelado") {
+        var isPosp = (ev.title || "").indexOf("[POSPUESTA]") !== -1;
+        activeList.push({ ev: ev, kind: isPosp ? "postponed" : "new" });
       } else if (prev && prev !== sig && ev.sync_status !== "cancelado") {
-        changed.push({ ev: ev, kind: "updated" });
+        activeList.push({ ev: ev, kind: "updated" });
       }
       knownCalVersions[ev.id] = sig;
     });
     store.setItem("sni_known_cal_versions", JSON.stringify(knownCalVersions));
 
-    if (changed.length > 0) {
+    var ordered = cancelledList.concat(activeList);
+    if (ordered.length > 0) {
       playAlertTone();
-      changed.slice(0, 3).forEach(function (item) {
-        showLiveCalendarToast(item.ev, item.kind);
-        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-          try {
-            new Notification((item.kind === "new" ? "📅 Nuevo evento: " : "🔄 Entrega actualizada: ") + item.ev.title, {
-              body: item.ev.location_text + "\nFecha: " + new Date(item.ev.start_at).toLocaleString("es-SV")
-            });
-          } catch (e) {}
-        }
+      ordered.slice(0, 4).forEach(function (item, idx) {
+        setTimeout(function () {
+          showLiveCalendarToast(item.ev, item.kind);
+          if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+            try {
+              var nTitle =
+                item.kind === "cancelled"
+                  ? "🗑️ Evento eliminado de fecha anterior: "
+                  : item.kind === "postponed"
+                    ? "🔄📅 Entrega POSPUESTA: "
+                    : item.kind === "updated"
+                      ? "🔄 Entrega actualizada: "
+                      : "📅 Nuevo evento: ";
+              new Notification(nTitle + item.ev.title, {
+                body: item.ev.location_text + "\nFecha: " + utils.formatDateTime12h(item.ev.start_at, "full")
+              });
+            } catch (e) {}
+          }
+        }, idx * 350);
       });
     }
   }
@@ -455,7 +483,7 @@ window.SistemaNI = window.SistemaNI || {};
       if (diffH > 0 && diffH <= 5.05 && !window.SistemaNI.safeStorage.getItem(key)) {
         window.SistemaNI.safeStorage.setItem(key, "1");
         new Notification("Alarma 5h antes · " + ev.title, {
-          body: ev.location_text + "\nInicio: " + new Date(ev.start_at).toLocaleString("es-SV")
+          body: ev.location_text + "\nInicio: " + utils.formatDateTime12h(ev.start_at, "full")
         });
       }
     });
