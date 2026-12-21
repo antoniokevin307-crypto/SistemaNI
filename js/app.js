@@ -542,6 +542,13 @@ window.SistemaNI = window.SistemaNI || {};
     renderCurrentTab();
   });
 
+  // Evitar zoom accidental en iOS Safari fuera de los mapas GIS
+  document.addEventListener("gesturestart", function (e) {
+    if (!e.target || !e.target.closest || !e.target.closest(".leaflet-container")) {
+      e.preventDefault();
+    }
+  });
+
   // Boot: carga vista pública inmediatamente, y restaura sesión si ya estaba autenticado
   api
     .getSession()

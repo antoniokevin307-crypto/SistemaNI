@@ -220,18 +220,20 @@ window.SistemaNI.ui = (function () {
       '    <div class="kpi-box"><div class="kpi-label">Con Sara Zelaya</div><div class="kpi-value" style="color:#15803d;display:flex;align-items:center;gap:8px;"><span class="sara-dot"></span>' + saraCount + "</div></div>" +
       "  </div>" +
       '  <div class="filter-bar">' +
-      '    <input id="kanban-search" type="text" class="input-glass" style="flex:1;min-width:210px;" placeholder="Buscar por código, colonia, título, gestor..." value="' + utils.escapeHtml(state.search || "") + '" />' +
-      '    <div class="pill-group">' +
-      ["all", "estructura", "consejo"]
-        .map(function (o) {
-          return (
-            '<button type="button" data-orig="' + o + '" class="pill-btn ' + (state.originFilter === o ? "active" : "") + '">' +
-            (o === "all" ? "Todo Origen" : o === "estructura" ? "Estructura" : "Consejo") +
-            "</button>"
-          );
-        })
-        .join("") +
-      "    </div>" +
+      '    <input id="kanban-search" type="text" class="input-glass" style="flex:1;min-width:210px;" placeholder="Buscar por código, colonia, título, ' + (tipo === "bacheo" ? "coordinador" : "gestor") + '..." value="' + utils.escapeHtml(state.search || "") + '" />' +
+      (tipo !== "bacheo"
+        ? '    <div class="pill-group">' +
+          ["all", "estructura", "consejo"]
+            .map(function (o) {
+              return (
+                '<button type="button" data-orig="' + o + '" class="pill-btn ' + (state.originFilter === o ? "active" : "") + '">' +
+                (o === "all" ? "Todo Origen" : o === "estructura" ? "Estructura" : "Consejo") +
+                "</button>"
+              );
+            })
+            .join("") +
+          "    </div>"
+        : "") +
       '    <div class="pill-group">' +
       ["all", "verde", "amarillo", "rojo"]
         .map(function (c) {
@@ -409,6 +411,15 @@ window.SistemaNI.ui = (function () {
   function openPublicDetailModal(s) {
     var modalRoot = document.getElementById("modal-root");
     var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at);
+    var statusLabel = s.tipo === "bacheo"
+      ? (s.status === "entregada" ? "BACHEO FINALIZADO" : "PROGRAMADO / EN PROCESO")
+      : s.status.replace("_", " ").toUpperCase();
+    var impactText = s.tipo === "comunidad"
+      ? (s.benefited_people_count || 0) + " personas beneficiadas"
+      : s.tipo === "bacheo"
+        ? (s.households_count || 0) + " viviendas beneficiadas"
+        : (s.adult_voters_count || 0) + " votos mayores de edad";
+
     modalRoot.innerHTML =
       '<div class="modal-backdrop">' +
       '  <div class="glass-strong modal-box modal-box-sm">' +
@@ -423,11 +434,12 @@ window.SistemaNI.ui = (function () {
       "    </div>" +
       '    <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;font-size:12.5px;">' +
       "      <div><strong>Sector:</strong> " + utils.escapeHtml(s.colonia_canton) + " (Radio " + s.radius_meters + "m)</div>" +
-      "      <div><strong>Estado:</strong> " + utils.escapeHtml(s.status.replace("_", " ").toUpperCase()) + " · <span class=\"badge " + sem.badgeClass + "\">" + utils.escapeHtml(sem.label) + "</span></div>" +
+      "      <div><strong>Estado:</strong> " + utils.escapeHtml(statusLabel) + " · <span class=\"badge " + sem.badgeClass + "\">" + utils.escapeHtml(sem.label) + "</span></div>" +
+      "      <div><strong>Impacto:</strong> " + utils.escapeHtml(impactText) + "</div>" +
       "      <div><strong>Materiales:</strong> " + utils.escapeHtml(utils.formatMaterials(s)) + "</div>" +
       (s.is_voting_center ? "<div><strong>Centro de Votación beneficiado:</strong> " + utils.escapeHtml(s.voting_center_name || "Sí") + "</div>" : "") +
-      (s.gestor_nombre ? "<div><strong>Gestionado por:</strong> " + utils.escapeHtml(s.gestor_nombre) + "</div>" : "") +
-      (s.scheduled_delivery_at ? "<div><strong>Entrega programada:</strong> " + utils.formatDateTime12h(s.scheduled_delivery_at) + "</div>" : "") +
+      (s.gestor_nombre ? "<div><strong>" + (s.tipo === "bacheo" ? "Coordinó" : "Gestionado por") + ":</strong> " + utils.escapeHtml(s.gestor_nombre) + "</div>" : "") +
+      (s.scheduled_delivery_at ? "<div><strong>Fecha programada:</strong> " + utils.formatDateTime12h(s.scheduled_delivery_at) + "</div>" : "") +
       "    </div>" +
       "  </div>" +
       "</div>";
@@ -805,7 +817,7 @@ window.SistemaNI.ui = (function () {
       '  <div class="section-header">' +
       "    <div>" +
       '      <h1 style="font-size:22px;font-weight:800;">Inventario de Materiales</h1>' +
-      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Control de ingresos, egresos y existencias (Cemento, Láminas, Lámparas y nuevos materiales)</p>' +
+      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Control de ingresos, egresos y existencias (Bolsas de Asfalto, Cemento, Láminas, Lámparas y nuevos materiales)</p>' +
       "    </div>" +
       '    <button id="btn-new-inv-item" type="button" class="btn btn-primary">+ Agregar Nuevo Material</button>' +
       "  </div>" +
@@ -1679,7 +1691,7 @@ window.SistemaNI.ui = (function () {
             "</div>"
           : '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
             '  <div class="field-label">Viviendas y Centro de Votación Beneficiados *</div>' +
-            '  <div><label class="field-label">¿Cuántas viviendas beneficia este bacheo? *</label><input id="sol-hogares" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.households_count) : "") + '" /></div>' +
+            '  <div><label class="field-label">¿Cuántas viviendas beneficia este bacheo? *</label><input id="sol-hogares" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? String(existing.households_count || 0) : "") + '" /></div>' +
             '  <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid rgba(148,163,184,0.2);">' +
             '    <span style="font-size:12px;font-weight:700;">🗳️ ¿Beneficia a algún Centro de Votación? *</span>' +
             '    <div style="display:flex;gap:6px;">' +
@@ -1742,10 +1754,12 @@ window.SistemaNI.ui = (function () {
           '          <div id="sol-bacheo-antes-name" style="font-size:11.5px;font-weight:700;color:#0891b2;"></div>' +
           "        </div>"
         : "") +
-      '            <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer;">' +
-      '              <input id="sol-postponed" type="checkbox" ' + (isPostponed ? "checked" : "") + ' style="width:16px;height:16px;" />' +
-      "              <span>Marcar entrega como pospuesta</span>" +
-      "            </label>" +
+      (existing
+        ? '            <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer;">' +
+          '              <input id="sol-postponed" type="checkbox" ' + (isPostponed ? "checked" : "") + ' style="width:16px;height:16px;" />' +
+          "              <span>Marcar entrega como pospuesta</span>" +
+          "            </label>"
+        : "") +
       "          </div>" +
       '          <div id="step5-resp-chip" class="alert alert-info" style="padding:8px 12px;"></div>' +
       "        </div>" +
@@ -1770,7 +1784,7 @@ window.SistemaNI.ui = (function () {
       '        <div style="display:flex;gap:8px;">' +
       '          <button type="button" id="sol-cancel-btn" class="btn btn-soft">Cancelar</button>' +
       '          <button type="button" id="wiz-next" class="btn btn-primary">Siguiente →</button>' +
-      '          <button type="submit" id="sol-save-btn" class="btn btn-emerald hidden">' + (existing ? "Guardar Cambios" : "Guardar Solicitud") + "</button>" +
+      '          <button type="submit" id="sol-save-btn" class="btn btn-emerald hidden">' + (existing ? "Guardar Cambios" : isBacheo ? "Guardar Bacheo" : "Guardar Solicitud") + "</button>" +
       "        </div>" +
       "      </div>" +
       "    </form>" +
@@ -1826,8 +1840,8 @@ window.SistemaNI.ui = (function () {
 
       respChip.innerHTML =
         statusVal === "entregada"
-          ? "✓ <strong>Responsable de gestión:</strong> " + utils.escapeHtml(g.gNombre || "Por definir") + " (Entrega completada)"
-          : "👤 <strong>Responsable asignado automáticamente:</strong> " + utils.escapeHtml(g.gNombre || "Por definir");
+          ? "✓ <strong>" + (isBacheo ? "Coordinador / Cuadrilla:" : "Responsable de gestión:") + "</strong> " + utils.escapeHtml(g.gNombre || "Por definir") + (isBacheo ? " (Bacheo finalizado)" : " (Entrega completada)")
+          : "👤 <strong>" + (isBacheo ? "Coordinador asignado:" : "Responsable asignado automáticamente:") + "</strong> " + utils.escapeHtml(g.gNombre || "Por definir");
     }
 
     function validateStep(step) {
@@ -2285,7 +2299,8 @@ window.SistemaNI.ui = (function () {
 
       var receivedVal = utils.read12hPickerIso("sol-received");
       var schedVal = utils.read12hPickerIso("sol-sched");
-      var postponedVal = document.getElementById("sol-postponed").checked;
+      var postponedEl = document.getElementById("sol-postponed");
+      var postponedVal = postponedEl ? postponedEl.checked : false;
 
       if (statusVal === "recibida" && !receivedVal) {
         showStepErr("Ingresa la fecha y hora de recepción del acta.");
@@ -2390,7 +2405,7 @@ window.SistemaNI.ui = (function () {
         .catch(function (err) {
           showStepErr(err.message);
           saveBtn.disabled = false;
-          saveBtn.textContent = existing ? "Guardar Cambios" : "Guardar Solicitud";
+          saveBtn.textContent = existing ? "Guardar Cambios" : isBacheo ? "Guardar Bacheo" : "Guardar Solicitud";
         });
     });
   }
@@ -2557,6 +2572,8 @@ window.SistemaNI.ui = (function () {
   function openDeliverModal(state, solicitud, onConfirmed) {
     var modalRoot = document.getElementById("modal-root");
     var isBacheo = solicitud.tipo === "bacheo";
+    var needSaraConfirm = !solicitud.sara_zelaya_verified;
+    var dlvSaraChoice = solicitud.sara_zelaya_verified ? (solicitud.sara_zelaya_present ? "si" : "no") : "unset";
     var confirmLabel = isBacheo ? "✓ Confirmar y Finalizar Bacheo" : "✓ Confirmar y Marcar Entregada";
     var asfaltoItem = (state.inventoryItems || []).find(function (it) { return it.slug === "asfalto"; });
     var estAsfalto = Number(solicitud.mat_asfalto) || 0;
@@ -2578,6 +2595,16 @@ window.SistemaNI.ui = (function () {
       "      </div>" +
       '      <button type="button" id="dlv-close" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
       "    </div>" +
+      (needSaraConfirm
+        ? '    <div class="alert alert-success" style="margin-top:14px;">' +
+          '      <div class="field-label" style="color:#065f46;">Verificación Obligatoria · Sara Zelaya *</div>' +
+          '      <p style="font-size:11px;margin-bottom:8px;">Confirma si Sara Zelaya participó en esta entrega antes de finalizar.</p>' +
+          '      <div class="grid-2">' +
+          '        <button type="button" id="dlv-sara-si" class="btn btn-soft"><span class="sara-dot"></span>Sí · Sara Zelaya</button>' +
+          '        <button type="button" id="dlv-sara-no" class="btn btn-soft">No asistió</button>' +
+          "      </div>" +
+          "    </div>"
+        : "") +
       (isBacheo
         ? '    <div class="sub-card" style="margin-top:16px;display:flex;flex-direction:column;gap:8px;">' +
           '      <div class="field-label">🛢️ Validación Final de Bolsas de Asfalto Utilizadas *</div>' +
@@ -2605,6 +2632,19 @@ window.SistemaNI.ui = (function () {
     var asfRealEl = document.getElementById("dlv-asfalto-real");
     if (asfRealEl) utils.bindCleanNumeric(asfRealEl);
 
+    if (needSaraConfirm) {
+      document.getElementById("dlv-sara-si").addEventListener("click", function () {
+        dlvSaraChoice = "si";
+        document.getElementById("dlv-sara-si").className = "btn btn-emerald";
+        document.getElementById("dlv-sara-no").className = "btn btn-soft";
+      });
+      document.getElementById("dlv-sara-no").addEventListener("click", function () {
+        dlvSaraChoice = "no";
+        document.getElementById("dlv-sara-si").className = "btn btn-soft";
+        document.getElementById("dlv-sara-no").className = "btn btn-primary";
+      });
+    }
+
     function close() { modalRoot.innerHTML = ""; }
     document.getElementById("dlv-close").addEventListener("click", close);
     document.getElementById("dlv-cancel").addEventListener("click", close);
@@ -2623,6 +2663,15 @@ window.SistemaNI.ui = (function () {
       var er = document.getElementById("dlv-err");
       er.classList.add("hidden");
       var extraPayload = {};
+      if (needSaraConfirm) {
+        if (dlvSaraChoice === "unset") {
+          er.textContent = "Confirma si Sara Zelaya participó en esta entrega (Sí o No).";
+          er.classList.remove("hidden");
+          return;
+        }
+        extraPayload.sara_zelaya_verified = true;
+        extraPayload.sara_zelaya_present = dlvSaraChoice === "si";
+      }
       if (isBacheo) {
         var rawAsf = asfRealEl ? asfRealEl.value.trim() : "";
         if (rawAsf === "") {
