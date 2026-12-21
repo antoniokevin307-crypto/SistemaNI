@@ -729,6 +729,12 @@ window.SistemaNI.ui = (function () {
       "    </div>" +
       "  </div>" +
       infoBannerHtml +
+      (state.calOnlySara && activeEvents.length > events.length
+        ? '<div class="alert alert-warning" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">' +
+          '  <span>Filtro <strong>Solo Sara Zelaya</strong> activo: se están ocultando ' + (activeEvents.length - events.length) + " actividad(es) programada(s) (como bacheos o entregas sin Sara Zelaya).</span>" +
+          '  <button id="btn-cal-show-all" type="button" class="btn btn-soft" style="padding:5px 10px;font-size:11.5px;">Ver todas las actividades</button>' +
+          "</div>"
+        : "") +
       '  <div style="display:flex;flex-direction:column;gap:12px;margin-top:16px;">' +
       (events.length === 0
         ? '<div class="sub-card" style="text-align:center;padding:34px;color:#64748b;font-weight:700;">No hay entregas activas programadas aún.</div>'
@@ -738,12 +744,17 @@ window.SistemaNI.ui = (function () {
                 store.getItem("sni_cal_ev_" + ev.id) === "1" ||
                 ev.sync_status === "sincronizado" ||
                 ev.sync_status === "confirmado";
+              var linkedSol = (state.solicitudes || []).find(function (s) { return s.id === ev.solicitud_id; });
+              var evTipo = linkedSol ? linkedSol.tipo : ((ev.title || "").indexOf("[BACHEO]") !== -1 ? "bacheo" : "comunidad");
+              var evTipoLabel = evTipo === "bacheo" ? "🛣️ BACHEO" : (evTipo === "familia" ? "👨‍👩‍👧‍👦 FAMILIA" : "🏘️ COMUNIDAD");
+              var evTipoClass = evTipo === "bacheo" ? "badge-amarillo" : "badge-sky";
               return (
                 '<div class="glass-strong" style="padding:18px;border-radius:20px;border-left:5px solid ' + (ev.sara_zelaya_present ? "#22c55e" : "#06b6d4") + ';display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:center;">' +
                 '  <div style="flex:1;min-width:250px;">' +
                 '    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;">' +
+                '      <span class="badge ' + evTipoClass + '">' + evTipoLabel + "</span>" +
                 (ev.sara_zelaya_present ? '<span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
-                '      <span class="badge badge-amarillo">⏰ Alarma 5h antes</span>' +
+                '      <span class="badge badge-rojo">🚨 Alarma Crítica 5h antes</span>' +
                 '      <span class="badge ' + (evConnected ? "badge-verde" : "badge-sky") + '">' + (evConnected ? "CONECTADO · " : "") + utils.escapeHtml(ev.sync_status.toUpperCase()) + "</span>" +
                 "    </div>" +
                 '    <h3 style="font-size:15px;font-weight:800;">' + utils.escapeHtml(ev.title) + "</h3>" +
@@ -764,6 +775,10 @@ window.SistemaNI.ui = (function () {
       "</div>";
 
     document.getElementById("btn-cal-sara").addEventListener("click", handlers.toggleCalSara);
+    var calShowAllBtn = document.getElementById("btn-cal-show-all");
+    if (calShowAllBtn) {
+      calShowAllBtn.addEventListener("click", handlers.toggleCalSara);
+    }
 
     var iosBtn = document.getElementById("btn-connect-ios");
     if (iosBtn) {
