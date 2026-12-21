@@ -22,6 +22,7 @@ window.SistemaNI = window.SistemaNI || {};
     gisTipo: "all",
     gisOverlaps: false,
     gisSara: false,
+    focusSolicitudId: null,
     calOnlySara: false,
     reportDays: 7,
     reportSolId: "",
@@ -327,6 +328,13 @@ window.SistemaNI = window.SistemaNI || {};
     refresh: refreshAllData,
     rerender: renderCurrentTab,
     navigateTo: navigateTo,
+    focusOnGis: function (solicitudId) {
+      state.gisTipo = "all";
+      state.gisOverlaps = false;
+      state.gisSara = false;
+      state.focusSolicitudId = solicitudId;
+      navigateTo("gis");
+    },
     setSuperSubTab: function (sub) {
       state.superSubTab = sub;
       state.superMsg = null;

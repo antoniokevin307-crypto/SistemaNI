@@ -7,6 +7,7 @@ window.SistemaNI.gis = (function () {
   var overviewGroup = null;
   var pickerMap = null;
   var pickerGroup = null;
+  var miniMap = null;
 
   function makePinIcon(color, hasSara) {
     return L.divIcon({
@@ -24,7 +25,7 @@ window.SistemaNI.gis = (function () {
     });
   }
 
-  function renderOverview(containerId, solicitudes, canEdit, onSelectSolicitud) {
+  function renderOverview(containerId, solicitudes, canEdit, onSelectSolicitud, focusId) {
     var el = document.getElementById(containerId);
     if (!el) return;
 
@@ -44,9 +45,11 @@ window.SistemaNI.gis = (function () {
     }).addTo(overviewMap);
 
     overviewGroup = L.layerGroup().addTo(overviewMap);
+    var markersById = {};
 
     solicitudes.forEach(function (s) {
       var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at);
+      var nav = utils.buildNavigationUrls(s.lat, s.lng);
       var circle = L.circle([s.lat, s.lng], {
         radius: s.radius_meters,
         color: sem.dotColor,
@@ -59,9 +62,10 @@ window.SistemaNI.gis = (function () {
       var marker = L.marker([s.lat, s.lng], {
         icon: makePinIcon(sem.dotColor, s.sara_zelaya_present)
       }).addTo(overviewGroup);
+      markersById[s.id] = { marker: marker, sol: s };
 
       var wrap = document.createElement("div");
-      wrap.style.minWidth = "215px";
+      wrap.style.minWidth = "225px";
       wrap.innerHTML =
         '<div style="font-size:12px;line-height:1.45">' +
         '<div style="font-weight:800;color:#0f172a;margin-bottom:2px">' + utils.escapeHtml(s.code + " · " + s.title) + "</div>" +
@@ -71,14 +75,18 @@ window.SistemaNI.gis = (function () {
         (s.sara_zelaya_present
           ? '<div style="display:inline-flex;align-items:center;gap:5px;background:#dcfce7;color:#15803d;padding:2px 8px;border-radius:999px;font-weight:700;font-size:11px;margin-bottom:4px"><span style="width:7px;height:7px;border-radius:999px;background:#22c55e;display:inline-block"></span>Sara Zelaya</div>'
           : "") +
-        '<div style="font-weight:700;color:' + sem.dotColor + '">' + utils.escapeHtml(sem.label) + " (" + utils.escapeHtml(s.status.replace("_", " ")) + ")</div>" +
+        '<div style="font-weight:700;color:' + sem.dotColor + ';margin-bottom:6px;">' + utils.escapeHtml(sem.label) + " (" + utils.escapeHtml(s.status.replace("_", " ")) + ")</div>" +
+        '<div style="display:flex;gap:5px;margin-bottom:5px;">' +
+        '  <a href="' + nav.googleMaps + '" target="_blank" rel="noreferrer" style="flex:1;text-align:center;padding:5px 6px;border-radius:8px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:800;text-decoration:none;border:1px solid #bfdbfe;">Google Maps</a>' +
+        '  <a href="' + nav.waze + '" target="_blank" rel="noreferrer" style="flex:1;text-align:center;padding:5px 6px;border-radius:8px;background:#ecfeff;color:#0e7490;font-size:11px;font-weight:800;text-decoration:none;border:1px solid #a5f3fc;">Waze</a>' +
+        "</div>" +
         "</div>";
 
-      if (canEdit && onSelectSolicitud) {
+      if (onSelectSolicitud) {
         var btn = document.createElement("button");
         btn.type = "button";
-        btn.textContent = "Abrir ficha completa";
-        btn.style.cssText = "margin-top:6px;width:100%;padding:6px 8px;border-radius:8px;background:#0f172a;color:#fff;font-size:11px;font-weight:700;border:none;cursor:pointer;";
+        btn.textContent = canEdit ? "Abrir ficha completa" : "Ver ficha";
+        btn.style.cssText = "width:100%;padding:6px 8px;border-radius:8px;background:#0f172a;color:#fff;font-size:11px;font-weight:700;border:none;cursor:pointer;";
         btn.onclick = function () { onSelectSolicitud(s); };
         wrap.appendChild(btn);
       }
@@ -88,8 +96,14 @@ window.SistemaNI.gis = (function () {
     });
 
     setTimeout(function () {
-      if (overviewMap) overviewMap.invalidateSize();
-    }, 120);
+      if (!overviewMap) return;
+      overviewMap.invalidateSize();
+      if (focusId && markersById[focusId]) {
+        var target = markersById[focusId];
+        overviewMap.setView([target.sol.lat, target.sol.lng], 17, { animate: true });
+        target.marker.openPopup();
+      }
+    }, 150);
   }
 
   function initPicker(containerId, lat, lng, radiusMeters, otherSolicitudes, onPick) {
@@ -169,11 +183,47 @@ window.SistemaNI.gis = (function () {
     }
   }
 
+  function renderMiniMap(containerId, sol) {
+    var el = document.getElementById(containerId);
+    if (!el || !sol) return;
+    destroyMiniMap();
+    var sem = utils.getSemaphoreMeta(sol.received_at, sol.delivered_at);
+    miniMap = L.map(el, {
+      center: [sol.lat, sol.lng],
+      zoom: 16,
+      zoomControl: true,
+      attributionControl: false
+    });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(miniMap);
+    L.circle([sol.lat, sol.lng], {
+      radius: sol.radius_meters || 200,
+      color: sem.dotColor,
+      fillColor: sem.dotColor,
+      fillOpacity: 0.2,
+      weight: 2
+    }).addTo(miniMap);
+    L.marker([sol.lat, sol.lng], {
+      icon: makePinIcon(sem.dotColor, sol.sara_zelaya_present)
+    }).addTo(miniMap);
+    setTimeout(function () {
+      if (miniMap) miniMap.invalidateSize();
+    }, 140);
+  }
+
+  function destroyMiniMap() {
+    if (miniMap) {
+      miniMap.remove();
+      miniMap = null;
+    }
+  }
+
   return {
     renderOverview: renderOverview,
     initPicker: initPicker,
     updatePicker: updatePicker,
     invalidatePicker: invalidatePicker,
-    destroyPicker: destroyPicker
+    destroyPicker: destroyPicker,
+    renderMiniMap: renderMiniMap,
+    destroyMiniMap: destroyMiniMap
   };
 })();

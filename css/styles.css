@@ -628,6 +628,67 @@ button { cursor: pointer; border: none; background: none; }
   border: 1px solid rgba(255, 255, 255, 0.92);
 }
 .map-box-lg { height: 470px; }
+.map-box-mini {
+  width: 100%;
+  height: 185px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+/* Ficha detalle Liquid Glass + Navegación GPS */
+.ficha-hero {
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.14) 0%, rgba(255, 255, 255, 0.92) 60%, rgba(16, 185, 129, 0.10) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  border-radius: 22px;
+  padding: 18px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.ficha-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ficha-nav-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(248, 250, 252, 0.92);
+  border: 1px solid rgba(6, 182, 212, 0.25);
+  border-radius: 18px;
+  padding: 12px 14px;
+}
+
+.ficha-nav-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn-gmaps {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+.btn-gmaps:hover:not(:disabled) { background: #dbeafe; }
+
+.btn-waze {
+  background: #ecfeff;
+  color: #0e7490;
+  border: 1px solid #67e8f9;
+}
+.btn-waze:hover:not(:disabled) { background: #cffafe; }
+
+@media (max-width: 640px) {
+  .ficha-stat-grid { grid-template-columns: 1fr; }
+}
 .leaflet-container { font-family: inherit; z-index: 1; touch-action: none; }
 
 /* Tables */

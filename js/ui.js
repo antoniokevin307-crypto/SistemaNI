@@ -365,7 +365,7 @@ window.SistemaNI.ui = (function () {
           if (found.status === "entregada") openEntregadaFichaModal(state, found, handlers);
           else handlers.openSolicitudModal(found.tipo, found);
         } else {
-          openPublicDetailModal(found);
+          openPublicDetailModal(found, handlers);
         }
       });
     });
@@ -408,42 +408,109 @@ window.SistemaNI.ui = (function () {
     }
   }
 
-  function openPublicDetailModal(s) {
+  function buildGpsActionBarHtml(s, jumpBtnId) {
+    var nav = utils.buildNavigationUrls(s.lat, s.lng);
+    return (
+      '<div class="ficha-nav-bar">' +
+      '  <div>' +
+      '    <div class="field-label" style="margin:0;color:#0e7490;">Cómo llegar al punto exacto</div>' +
+      '    <div style="font-size:11.5px;font-weight:700;color:#475569;margin-top:2px;">📍 ' + utils.escapeHtml(s.colonia_canton) + " (" + nav.coordsText + ")</div>" +
+      "  </div>" +
+      '  <div class="ficha-nav-actions">' +
+      '    <a href="' + nav.googleMaps + '" target="_blank" rel="noreferrer" class="btn btn-gmaps" style="padding:8px 12px;">🗺️ Google Maps</a>' +
+      '    <a href="' + nav.waze + '" target="_blank" rel="noreferrer" class="btn btn-waze" style="padding:8px 12px;">🚗 Waze</a>' +
+      (jumpBtnId ? '    <button type="button" id="' + jumpBtnId + '" class="btn btn-primary" style="padding:8px 12px;">📍 Ver en Mapa GIS</button>' : "") +
+      "  </div>" +
+      "</div>"
+    );
+  }
+
+  function openPublicDetailModal(s, handlers) {
     var modalRoot = document.getElementById("modal-root");
     var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at);
     var statusLabel = s.tipo === "bacheo"
-      ? (s.status === "entregada" ? "BACHEO FINALIZADO" : "PROGRAMADO / EN PROCESO")
+      ? (s.status === "entregada" ? "✓ BACHEO FINALIZADO" : "PROGRAMADO / EN PROCESO")
       : s.status.replace("_", " ").toUpperCase();
+    var statusBadgeClass = s.status === "entregada" ? "badge-verde" : s.status === "en_proceso" ? "badge-amarillo" : "badge-sky";
     var impactText = s.tipo === "comunidad"
-      ? (s.benefited_people_count || 0) + " personas beneficiadas"
+      ? (s.households_count || 0) + " hogares · " + (s.benefited_people_count || 0) + " personas beneficiadas"
       : s.tipo === "bacheo"
         ? (s.households_count || 0) + " viviendas beneficiadas"
         : (s.adult_voters_count || 0) + " votos mayores de edad";
+    var tipoBadge = s.tipo === "comunidad" ? "COMUNIDAD" : s.tipo === "familia" ? "FAMILIA" : "🛣️ BACHEO";
 
     modalRoot.innerHTML =
-      '<div class="modal-backdrop">' +
-      '  <div class="glass-strong modal-box modal-box-sm">' +
-      '    <div style="display:flex;justify-content:space-between;align-items:flex-start;">' +
+      '<div class="modal-backdrop" id="pub-det-backdrop">' +
+      '  <div class="glass-strong modal-box" style="max-width:680px;display:flex;flex-direction:column;gap:14px;">' +
+      '    <div class="ficha-hero">' +
       "      <div>" +
-      '        <span class="badge badge-dark">' + utils.escapeHtml(s.code) + "</span> " +
-      '        <span class="badge ' + (s.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + (s.origin_type === "consejo" ? "Consejo" : "Estructura") + "</span> " +
-      (s.sara_zelaya_present ? '<span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
-      '        <h3 style="font-size:18px;font-weight:800;margin-top:8px;">' + utils.escapeHtml(s.title) + "</h3>" +
+      '        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' +
+      '          <span class="badge badge-dark">' + utils.escapeHtml(s.code) + "</span>" +
+      '          <span class="badge ' + (s.tipo === "bacheo" ? "badge-amarillo" : "badge-sky") + '">' + tipoBadge + "</span>" +
+      (s.tipo !== "bacheo"
+        ? '          <span class="badge ' + (s.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + (s.origin_type === "consejo" ? "CONSEJO" : "ESTRUCTURA") + "</span>"
+        : "") +
+      '          <span class="badge ' + statusBadgeClass + '">' + utils.escapeHtml(statusLabel) + "</span>" +
+      '          <span class="badge ' + sem.badgeClass + '">' + utils.escapeHtml(sem.label) + "</span>" +
+      (s.sara_zelaya_present ? '          <span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
+      "        </div>" +
+      '        <h3 style="font-size:21px;font-weight:800;margin-top:10px;color:#0f172a;line-height:1.25;">' + utils.escapeHtml(s.title) + "</h3>" +
+      '        <p style="font-size:12.5px;font-weight:700;color:#475569;margin-top:4px;">📍 ' + utils.escapeHtml(s.colonia_canton) + " · Radio de cobertura " + s.radius_meters + " m</p>" +
       "      </div>" +
-      '      <button type="button" id="pub-det-x" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
+      '      <button type="button" id="pub-det-x" class="btn btn-soft" style="padding:7px 11px;">✕</button>' +
       "    </div>" +
-      '    <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;font-size:12.5px;">' +
-      "      <div><strong>Sector:</strong> " + utils.escapeHtml(s.colonia_canton) + " (Radio " + s.radius_meters + "m)</div>" +
-      "      <div><strong>Estado:</strong> " + utils.escapeHtml(statusLabel) + " · <span class=\"badge " + sem.badgeClass + "\">" + utils.escapeHtml(sem.label) + "</span></div>" +
-      "      <div><strong>Impacto:</strong> " + utils.escapeHtml(impactText) + "</div>" +
-      "      <div><strong>Materiales:</strong> " + utils.escapeHtml(utils.formatMaterials(s)) + "</div>" +
-      (s.is_voting_center ? "<div><strong>Centro de Votación beneficiado:</strong> " + utils.escapeHtml(s.voting_center_name || "Sí") + "</div>" : "") +
-      (s.gestor_nombre ? "<div><strong>" + (s.tipo === "bacheo" ? "Coordinó" : "Gestionado por") + ":</strong> " + utils.escapeHtml(s.gestor_nombre) + "</div>" : "") +
-      (s.scheduled_delivery_at ? "<div><strong>Fecha programada:</strong> " + utils.formatDateTime12h(s.scheduled_delivery_at) + "</div>" : "") +
+      '    <div class="ficha-stat-grid">' +
+      '      <div class="sub-card">' +
+      '        <div class="field-label">Alcance e Impacto</div>' +
+      '        <div style="font-size:14px;font-weight:800;color:#0f172a;">' + utils.escapeHtml(impactText) + "</div>" +
+      (s.is_voting_center
+        ? '<div style="font-size:12px;font-weight:700;color:#0e7490;margin-top:6px;">🗳️ Centro de Votación: ' + utils.escapeHtml(s.voting_center_name || "Sí") + "</div>"
+        : "") +
+      "      </div>" +
+      '      <div class="sub-card">' +
+      '        <div class="field-label">' + (s.tipo === "bacheo" ? "Coordinación y Agenda" : "Gestión y Fechas") + "</div>" +
+      (s.gestor_nombre
+        ? '<div style="font-size:12.5px;font-weight:700;color:#0f172a;">' + (s.tipo === "bacheo" ? "Coordinó: " : "Gestionó: ") + utils.escapeHtml(s.gestor_nombre) + "</div>"
+        : "") +
+      '        <div style="font-size:11.5px;color:#475569;margin-top:4px;">📥 Registro: ' + utils.formatDateTime12h(s.received_at) + "</div>" +
+      (s.scheduled_delivery_at
+        ? '<div style="font-size:11.5px;color:#0891b2;font-weight:700;margin-top:3px;">📅 Programada: ' + utils.formatDateTime12h(s.scheduled_delivery_at) + "</div>"
+        : "") +
+      (s.delivered_at
+        ? '<div style="font-size:11.5px;color:#059669;font-weight:700;margin-top:3px;">✅ Finalizada: ' + utils.formatDateTime12h(s.delivered_at) + "</div>"
+        : "") +
+      "      </div>" +
+      "    </div>" +
+      '    <div class="sub-card">' +
+      '      <div class="field-label">Materiales Asignados / Utilizados</div>' +
+      '      <div style="font-size:13.5px;font-weight:700;color:#0f172a;">' + utils.escapeHtml(utils.formatMaterials(s)) + "</div>" +
+      "    </div>" +
+      '    <div id="pub-ficha-map" class="map-box-mini"></div>' +
+      buildGpsActionBarHtml(s, "pub-jump-gis") +
+      '    <div style="display:flex;justify-content:flex-end;">' +
+      '      <button type="button" id="pub-det-close-btn" class="btn btn-soft">Cerrar Ficha</button>' +
       "    </div>" +
       "  </div>" +
       "</div>";
-    document.getElementById("pub-det-x").addEventListener("click", function () { modalRoot.innerHTML = ""; });
+
+    function close() {
+      gis.destroyMiniMap();
+      modalRoot.innerHTML = "";
+    }
+    document.getElementById("pub-det-x").addEventListener("click", close);
+    document.getElementById("pub-det-close-btn").addEventListener("click", close);
+    document.getElementById("pub-det-backdrop").addEventListener("click", function (e) {
+      if (e.target.id === "pub-det-backdrop") close();
+    });
+    var jumpBtn = document.getElementById("pub-jump-gis");
+    if (jumpBtn) {
+      jumpBtn.addEventListener("click", function () {
+        close();
+        if (handlers && handlers.focusOnGis) handlers.focusOnGis(s.id);
+      });
+    }
+
+    gis.renderMiniMap("pub-ficha-map", s);
   }
 
   function renderGisView(container, state, handlers) {
@@ -542,8 +609,14 @@ window.SistemaNI.ui = (function () {
     document.getElementById("gis-btn-sara").addEventListener("click", function () { handlers.toggleGisFilter("gisSara"); });
 
     gis.renderOverview("gis-overview-map", visible, canEdit, function (sol) {
-      handlers.openSolicitudModal(sol.tipo, sol);
-    });
+      if (canEdit) {
+        if (sol.status === "entregada") openEntregadaFichaModal(state, sol, handlers);
+        else handlers.openSolicitudModal(sol.tipo, sol);
+      } else {
+        openPublicDetailModal(sol, handlers);
+      }
+    }, state.focusSolicitudId);
+    state.focusSolicitudId = null;
   }
 
   function renderCalendarView(container, state, handlers) {
@@ -1656,9 +1729,13 @@ window.SistemaNI.ui = (function () {
       '            <span id="sol-rad-label" class="badge badge-sky">Radio: ' + currentRadius + " m</span>" +
       "          </div>" +
       '          <div id="sol-picker-map" class="map-box"></div>' +
-      '          <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;color:#64748b;margin:8px 0 4px;">' +
+      '          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;font-weight:600;color:#64748b;margin:8px 0 4px;">' +
       "            <span>Haz clic en el mapa para fijar el punto exacto</span>" +
-      '            <span id="sol-coords">' + currentLat.toFixed(5) + ", " + currentLng.toFixed(5) + "</span>" +
+      '            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+      '              <span id="sol-coords">' + currentLat.toFixed(5) + ", " + currentLng.toFixed(5) + "</span>" +
+      '              <a id="sol-gmaps-link" href="' + utils.buildNavigationUrls(currentLat, currentLng).googleMaps + '" target="_blank" rel="noreferrer" class="btn btn-gmaps" style="padding:4px 8px;font-size:10.5px;">Google Maps ↗</a>' +
+      '              <a id="sol-waze-link" href="' + utils.buildNavigationUrls(currentLat, currentLng).waze + '" target="_blank" rel="noreferrer" class="btn btn-waze" style="padding:4px 8px;font-size:10.5px;">Waze ↗</a>' +
+      "            </div>" +
       "          </div>" +
       '          <input id="sol-radius" type="range" min="50" max="2000" step="25" value="' + currentRadius + '" style="width:100%;" />' +
       "        </div>" +
@@ -2067,7 +2144,10 @@ window.SistemaNI.ui = (function () {
               if (!hasUserPinned) {
                 currentLat = match.center_lat;
                 currentLng = match.center_lng;
-                document.getElementById("sol-coords").textContent = currentLat.toFixed(5) + ", " + currentLng.toFixed(5);
+                var navU = utils.buildNavigationUrls(currentLat, currentLng);
+                document.getElementById("sol-coords").textContent = navU.coordsText;
+                var gL = document.getElementById("sol-gmaps-link"); if (gL) gL.href = navU.googleMaps;
+                var wL = document.getElementById("sol-waze-link"); if (wL) wL.href = navU.waze;
                 gis.updatePicker(currentLat, currentLng, currentRadius, otherSols);
               }
               if (effectiveTipo === "comunidad" && match.has_voting_center && !existing && isVotingChoice === "unset") {
@@ -2142,7 +2222,10 @@ window.SistemaNI.ui = (function () {
       hasUserPinned = true;
       currentLat = nLat;
       currentLng = nLng;
-      document.getElementById("sol-coords").textContent = currentLat.toFixed(5) + ", " + currentLng.toFixed(5);
+      var navU = utils.buildNavigationUrls(currentLat, currentLng);
+      document.getElementById("sol-coords").textContent = navU.coordsText;
+      var gL = document.getElementById("sol-gmaps-link"); if (gL) gL.href = navU.googleMaps;
+      var wL = document.getElementById("sol-waze-link"); if (wL) wL.href = navU.waze;
       gis.updatePicker(currentLat, currentLng, currentRadius, otherSols);
       refreshRisks();
     });
@@ -2704,15 +2787,17 @@ window.SistemaNI.ui = (function () {
     var dur = utils.formatLiveTimer(s.received_at, s.delivered_at);
 
     modalRoot.innerHTML =
-      '<div class="modal-backdrop">' +
+      '<div class="modal-backdrop" id="ef-backdrop">' +
       '  <div class="glass-strong modal-box modal-box-wizard">' +
-      '    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">' +
+      '    <div class="ficha-hero">' +
       "      <div>" +
       '        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' +
       '          <span class="badge badge-dark">' + utils.escapeHtml(s.code) + "</span>" +
       '          <span class="badge badge-verde">' + (s.tipo === "bacheo" ? "✓ BACHEO FINALIZADO" : "✓ ENTREGADA") + "</span>" +
-      '          <span class="badge ' + (s.tipo === "bacheo" ? "badge-amarillo" : "badge-sky") + '">' + (s.tipo === "comunidad" ? "COMUNIDAD" : s.tipo === "familia" ? "FAMILIA" : "BACHEO") + "</span>" +
-      '          <span class="badge ' + (s.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + (s.origin_type === "consejo" ? "CONSEJO" : "ESTRUCTURA") + "</span>" +
+      '          <span class="badge ' + (s.tipo === "bacheo" ? "badge-amarillo" : "badge-sky") + '">' + (s.tipo === "comunidad" ? "COMUNIDAD" : s.tipo === "familia" ? "FAMILIA" : "🛣️ BACHEO") + "</span>" +
+      (s.tipo !== "bacheo"
+        ? '          <span class="badge ' + (s.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + (s.origin_type === "consejo" ? "CONSEJO" : "ESTRUCTURA") + "</span>"
+        : "") +
       '          <span class="badge ' + sem.badgeClass + '">' + utils.escapeHtml(sem.label) + "</span>" +
       (s.sara_zelaya_present ? '          <span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
       "        </div>" +
@@ -2748,6 +2833,7 @@ window.SistemaNI.ui = (function () {
       (s.tipo !== "bacheo" && pii.beneficiary_phone ? '<div style="font-size:11.5px;color:#64748b;margin-top:2px;">Tel: ' + utils.escapeHtml(pii.beneficiary_phone) + "</div>" : "") +
       "        </div>" +
       "      </div>" +
+      buildGpsActionBarHtml(s, "ef-jump-gis") +
       '      <div class="sub-card">' +
       '        <div class="field-label">Línea de Tiempo</div>' +
       '        <div class="grid-3" style="font-size:12px;font-weight:700;color:#334155;">' +
@@ -2780,6 +2866,16 @@ window.SistemaNI.ui = (function () {
     function close() { modalRoot.innerHTML = ""; }
     document.getElementById("ef-close").addEventListener("click", close);
     document.getElementById("ef-done").addEventListener("click", close);
+    document.getElementById("ef-backdrop").addEventListener("click", function (e) {
+      if (e.target.id === "ef-backdrop") close();
+    });
+    var efJump = document.getElementById("ef-jump-gis");
+    if (efJump) {
+      efJump.addEventListener("click", function () {
+        close();
+        if (handlers && handlers.focusOnGis) handlers.focusOnGis(s.id);
+      });
+    }
     document.getElementById("ef-edit-steps").addEventListener("click", function () {
       close();
       handlers.openSolicitudModal(s.tipo, s);

@@ -261,6 +261,17 @@ window.SistemaNI.utils = (function () {
     return "https://calendar.google.com/calendar/render?" + params.toString();
   }
 
+  function buildNavigationUrls(lat, lng) {
+    var nLat = Number(lat) || 0;
+    var nLng = Number(lng) || 0;
+    var coords = nLat.toFixed(6) + "," + nLng.toFixed(6);
+    return {
+      googleMaps: "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(coords),
+      waze: "https://waze.com/ul?ll=" + encodeURIComponent(coords) + "&navigate=yes",
+      coordsText: nLat.toFixed(5) + ", " + nLng.toFixed(5)
+    };
+  }
+
   return {
     normalizeDui: normalizeDui,
     formatDuiInput: formatDuiInput,
@@ -277,6 +288,7 @@ window.SistemaNI.utils = (function () {
     read12hPickerIso: read12hPickerIso,
     optimizeImage: optimizeImage,
     downloadIcs: downloadIcs,
-    buildGoogleCalendarUrl: buildGoogleCalendarUrl
+    buildGoogleCalendarUrl: buildGoogleCalendarUrl,
+    buildNavigationUrls: buildNavigationUrls
   };
 })();
