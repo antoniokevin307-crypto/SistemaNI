@@ -31,10 +31,12 @@ window.SistemaNI.ui = (function () {
 
     var comCount = state.solicitudes.filter(function (s) { return s.tipo === "comunidad"; }).length;
     var famCount = state.solicitudes.filter(function (s) { return s.tipo === "familia"; }).length;
+    var bacCount = state.solicitudes.filter(function (s) { return s.tipo === "bacheo"; }).length;
 
     var tabs = [
       { id: "comunidades", label: "Comunidades (" + comCount + ")" },
       { id: "familias", label: "Familias (" + famCount + ")" },
+      { id: "bacheo", label: "Bacheo (" + bacCount + ")" },
       { id: "gis", label: "Mapa GIS" },
       { id: "calendario", label: "Calendario" },
       { id: "estructura", label: "Estructura" }
@@ -148,36 +150,73 @@ window.SistemaNI.ui = (function () {
 
     var totalPeople = scoped.reduce(function (acc, s) { return acc + (s.benefited_people_count || 0); }, 0);
     var totalVotes = scoped.reduce(function (acc, s) { return acc + (s.adult_voters_count || 0); }, 0);
+    var totalHouseholds = scoped.reduce(function (acc, s) { return acc + (s.households_count || 0); }, 0);
+    var totalAsfalto = scoped.reduce(function (acc, s) {
+      if (Array.isArray(s.materials_json)) {
+        var found = s.materials_json.find(function (m) { return m && m.slug === "asfalto"; });
+        if (found) return acc + (Number(found.quantity) || 0);
+      }
+      return acc + (s.mat_asfalto || 0);
+    }, 0);
     var critical = scoped.filter(function (s) {
       return s.status !== "entregada" && utils.getSemaphoreMeta(s.received_at, s.delivered_at, nowMs).color === "rojo";
     }).length;
     var saraCount = scoped.filter(function (s) { return s.sara_zelaya_present; }).length;
 
-    var cols = [
-      { id: "recibida", title: "Recibida", sub: "Temporizador activo", badge: "badge-sky" },
-      { id: "en_proceso", title: "En Proceso", sub: "Fecha y responsable asignados", badge: "badge-amarillo" },
-      { id: "entregada", title: "Entregada", sub: "Cumplimiento verificado", badge: "badge-verde" }
-    ];
+    var allCom = state.solicitudes.filter(function (s) { return s.tipo === "comunidad"; }).length;
+    var allFam = state.solicitudes.filter(function (s) { return s.tipo === "familia"; }).length;
+    var allBac = state.solicitudes.filter(function (s) { return s.tipo === "bacheo"; }).length;
+
+    var cols = tipo === "bacheo"
+      ? [
+          { id: "en_proceso", title: "Programado / En Proceso", sub: "Fecha predispuesta para ejecutar el bacheo", badge: "badge-amarillo" },
+          { id: "entregada", title: "Bacheo Finalizado", sub: "Completado con fotos Antes / Después", badge: "badge-verde" }
+        ]
+      : [
+          { id: "recibida", title: "Recibida", sub: "Temporizador activo", badge: "badge-sky" },
+          { id: "en_proceso", title: "En Proceso", sub: "Fecha y responsable asignados", badge: "badge-amarillo" },
+          { id: "entregada", title: "Entregada", sub: "Cumplimiento verificado", badge: "badge-verde" }
+        ];
+
+    var viewTitle = tipo === "comunidad" ? "Gestión de Comunidades" : tipo === "familia" ? "Gestión de Familias" : "Gestión de Bacheo";
+    var newBtnLabel = tipo === "comunidad" ? "+ Nueva Solicitud (Comunidad)" : tipo === "familia" ? "+ Nueva Solicitud (Familia)" : "+ Nuevo Punto de Bacheo";
+    var secondKpiLabel = tipo === "comunidad" ? "Personas Beneficiadas" : tipo === "familia" ? "Votos Proyectados" : "Viviendas Beneficiadas";
+    var secondKpiVal = tipo === "comunidad" ? totalPeople : tipo === "familia" ? totalVotes : totalHouseholds;
+    var thirdKpiLabel = tipo === "bacheo" ? "Bolsas de Asfalto" : "Semáforo Rojo (+20d)";
+    var thirdKpiVal = tipo === "bacheo" ? totalAsfalto : critical;
+    var thirdKpiColor = tipo === "bacheo" ? "#d97706" : "#ef4444";
 
     var html =
+      '<div class="glass panel" style="padding:12px 18px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">' +
+      '  <div style="font-size:11.5px;font-weight:800;color:#475569;text-transform:uppercase;letter-spacing:0.04em;">Dashboard General · Total Activo (' + state.solicitudes.length + ")</div>" +
+      '  <div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+      '    <button type="button" data-dash-jump="comunidades" class="badge ' + (tipo === "comunidad" ? "badge-dark" : "badge-sky") + '" style="cursor:pointer;">Comunidades: ' + allCom + "</button>" +
+      '    <button type="button" data-dash-jump="familias" class="badge ' + (tipo === "familia" ? "badge-dark" : "badge-indigo") + '" style="cursor:pointer;">Familias: ' + allFam + "</button>" +
+      '    <button type="button" data-dash-jump="bacheo" class="badge ' + (tipo === "bacheo" ? "badge-dark" : "badge-amarillo") + '" style="cursor:pointer;">🛣️ Bacheo: ' + allBac + "</button>" +
+      "  </div>" +
+      "</div>" +
       '<div class="glass panel">' +
       '  <div class="section-header">' +
       "    <div>" +
       '      <h1 style="font-size:22px;font-weight:800;">' +
-      (tipo === "comunidad" ? "Gestión de Comunidades" : "Gestión de Familias") +
+      viewTitle +
       (!canEdit ? ' <span class="badge badge-sky" style="vertical-align:middle;">Vista Pública</span>' : "") +
       "      </h1>" +
-      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Flujo Kanban con semáforo de 30 días (Verde 0–10d · Amarillo 11–20d · Rojo 21–30+d)</p>' +
+      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">' +
+      (tipo === "bacheo"
+        ? "Flujo directo de 2 etapas: Fecha programada de bacheo → Finalizado (fotos Antes / Después)"
+        : "Flujo Kanban con semáforo de 30 días (Verde 0–10d · Amarillo 11–20d · Rojo 21–30+d)") +
+      "</p>" +
       "    </div>" +
       (canEdit
-        ? '<button id="btn-new-sol" type="button" class="btn btn-primary">+ Nueva Solicitud (' + (tipo === "comunidad" ? "Comunidad" : "Familia") + ")</button>"
+        ? '<button id="btn-new-sol" type="button" class="btn btn-primary">' + newBtnLabel + "</button>"
         : '<span style="font-size:11.5px;font-weight:700;color:#64748b;">Solo lectura pública · Inicia sesión como Admin para registrar</span>') +
       "  </div>" +
       (state.kanbanError ? '<div class="alert alert-danger" style="margin-top:12px;">' + utils.escapeHtml(state.kanbanError) + "</div>" : "") +
       '  <div class="kpi-grid">' +
-      '    <div class="kpi-box"><div class="kpi-label">Total Solicitudes</div><div class="kpi-value">' + scoped.length + "</div></div>" +
-      '    <div class="kpi-box"><div class="kpi-label">' + (tipo === "comunidad" ? "Personas Beneficiadas" : "Votos Proyectados") + '</div><div class="kpi-value" style="color:#0891b2;">' + (tipo === "comunidad" ? totalPeople : totalVotes) + "</div></div>" +
-      '    <div class="kpi-box"><div class="kpi-label">Semáforo Rojo (+20d)</div><div class="kpi-value" style="color:#ef4444;">' + critical + "</div></div>" +
+      '    <div class="kpi-box"><div class="kpi-label">' + (tipo === "bacheo" ? "Total Bacheos" : "Total Solicitudes") + '</div><div class="kpi-value">' + scoped.length + "</div></div>" +
+      '    <div class="kpi-box"><div class="kpi-label">' + secondKpiLabel + '</div><div class="kpi-value" style="color:#0891b2;">' + secondKpiVal + "</div></div>" +
+      '    <div class="kpi-box"><div class="kpi-label">' + thirdKpiLabel + '</div><div class="kpi-value" style="color:' + thirdKpiColor + ';">' + thirdKpiVal + "</div></div>" +
       '    <div class="kpi-box"><div class="kpi-label">Con Sara Zelaya</div><div class="kpi-value" style="color:#15803d;display:flex;align-items:center;gap:8px;"><span class="sara-dot"></span>' + saraCount + "</div></div>" +
       "  </div>" +
       '  <div class="filter-bar">' +
@@ -208,9 +247,14 @@ window.SistemaNI.ui = (function () {
       "  </div>" +
       "</div>";
 
-    html += '<div class="kanban-grid">';
+    html += '<div class="kanban-grid ' + (tipo === "bacheo" ? "kanban-grid-2" : "") + '">';
     cols.forEach(function (col) {
-      var cards = filtered.filter(function (s) { return s.status === col.id; });
+      var cards = filtered.filter(function (s) {
+        if (tipo === "bacheo" && col.id === "en_proceso") {
+          return s.status === "en_proceso" || s.status === "recibida";
+        }
+        return s.status === col.id;
+      });
       html +=
         '<section class="glass kanban-col" data-drop-col="' + col.id + '">' +
         '  <div class="kanban-col-head">' +
@@ -245,7 +289,9 @@ window.SistemaNI.ui = (function () {
             (item.sara_zelaya_present ? '<span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
             (item.tipo === "comunidad"
               ? '<span class="badge badge-sky">👥 ' + item.benefited_people_count + " pers.</span>"
-              : '<span class="badge badge-indigo">🗳️ ' + item.adult_voters_count + " votos</span>") +
+              : item.tipo === "familia"
+                ? '<span class="badge badge-indigo">🗳️ ' + item.adult_voters_count + " votos</span>"
+                : '<span class="badge badge-amarillo">🏠 ' + (item.households_count || 0) + " viv.</span>") +
             (item.is_voting_center ? '<span class="badge badge-dark">Beneficia Centro Votación</span>' : "") +
             (item.is_postponed && item.status === "en_proceso" ? '<span class="badge badge-amarillo">Pospuesta</span>' : "") +
             (item.overlap_detected ? '<span class="badge badge-amarillo">Solapado</span>' : "") +
@@ -262,7 +308,7 @@ window.SistemaNI.ui = (function () {
               : canEdit && col.id === "en_proceso"
                 ? '<div class="grid-2" style="margin-top:8px;gap:6px;">' +
                   '  <button type="button" data-postpone-id="' + item.id + '" class="btn btn-amber-soft" style="padding:7px;">Posponer</button>' +
-                  '  <button type="button" data-move-done="' + item.id + '" class="btn btn-emerald-soft" style="padding:7px;">Entregada →</button>' +
+                  '  <button type="button" data-move-done="' + item.id + '" class="btn btn-emerald-soft" style="padding:7px;">' + (item.tipo === "bacheo" ? "Finalizar Bacheo →" : "Entregada →") + "</button>" +
                   "</div>"
                 : "") +
             "</article>";
@@ -273,6 +319,12 @@ window.SistemaNI.ui = (function () {
     html += "</div>";
 
     container.innerHTML = html;
+
+    container.querySelectorAll("[data-dash-jump]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        if (handlers.navigateTo) handlers.navigateTo(b.getAttribute("data-dash-jump"));
+      });
+    });
 
     if (canEdit) {
       document.getElementById("btn-new-sol").addEventListener("click", function () {
@@ -413,11 +465,11 @@ window.SistemaNI.ui = (function () {
       "    </div>" +
       '    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">' +
       '      <div class="pill-group">' +
-      ["all", "comunidad", "familia"]
+      ["all", "comunidad", "familia", "bacheo"]
         .map(function (t) {
           return (
             '<button type="button" data-gis-tipo="' + t + '" class="pill-btn ' + (state.gisTipo === t ? "active" : "") + '">' +
-            (t === "all" ? "Todas" : t === "comunidad" ? "Comunidades" : "Familias") +
+            (t === "all" ? "Todas" : t === "comunidad" ? "Comunidades" : t === "familia" ? "Familias" : "Bacheo") +
             "</button>"
           );
         })
@@ -937,10 +989,11 @@ window.SistemaNI.ui = (function () {
         acc.cemento += s.mat_cemento || 0;
         acc.laminas += s.mat_laminas || 0;
         acc.luminarias += s.mat_luminarias || 0;
+        acc.asfalto += s.mat_asfalto || 0;
         if (s.status === "entregada") acc.delivered += 1;
         return acc;
       },
-      { benefited: 0, votes: 0, cemento: 0, laminas: 0, luminarias: 0, delivered: 0 }
+      { benefited: 0, votes: 0, cemento: 0, laminas: 0, luminarias: 0, asfalto: 0, delivered: 0 }
     );
 
     var selected = state.solicitudes.find(function (s) { return s.id === state.reportSolId; }) || state.solicitudes[0] || null;
@@ -973,7 +1026,7 @@ window.SistemaNI.ui = (function () {
       '    <div class="kpi-box"><div class="kpi-label">Beneficiados</div><div class="kpi-value" style="color:#0891b2;">' + totals.benefited + "</div></div>" +
       '    <div class="kpi-box"><div class="kpi-label">Votos Familiares</div><div class="kpi-value" style="color:#4f46e5;">' + totals.votes + "</div></div>" +
       '    <div class="kpi-box"><div class="kpi-label">Cemento / Láminas</div><div class="kpi-value">' + totals.cemento + " / " + totals.laminas + "</div></div>" +
-      '    <div class="kpi-box"><div class="kpi-label">Lámparas</div><div class="kpi-value" style="color:#d97706;">' + totals.luminarias + "</div></div>" +
+      '    <div class="kpi-box"><div class="kpi-label">Lámparas / Asfalto</div><div class="kpi-value" style="color:#d97706;">' + totals.luminarias + " / " + totals.asfalto + "</div></div>" +
       "  </div>" +
       "</div>" +
       '<div class="glass panel">' +
@@ -1008,7 +1061,9 @@ window.SistemaNI.ui = (function () {
           '    <div><div class="field-label">Impacto</div><div style="font-size:12.5px;font-weight:700;">' +
           (selected.tipo === "comunidad"
             ? selected.benefited_people_count + " personas beneficiadas"
-            : selected.adult_voters_count + " votos proyectados (" + selected.family_members_total + " miembros)") +
+            : selected.tipo === "bacheo"
+              ? (selected.households_count || 0) + " viviendas beneficiadas (Bacheo)"
+              : selected.adult_voters_count + " votos proyectados (" + selected.family_members_total + " miembros)") +
           "</div></div>" +
           '    <div><div class="field-label">Gestor / Responsable</div><div style="font-size:12.5px;font-weight:700;">' +
           utils.escapeHtml(selected.gestor_nombre || "—") + " · " + utils.escapeHtml(selected.assigned_responsible || "Sin asignar") +
@@ -1437,19 +1492,27 @@ window.SistemaNI.ui = (function () {
     var gestorEstId = existing ? (existing.gestor_estructura_id || "") : "";
     var isVotingChoice = existing ? (existing.is_voting_center ? "si" : "no") : "unset";
     var saraChoice = existing && existing.sara_zelaya_verified ? (existing.sara_zelaya_present ? "si" : "no") : "unset";
-    var statusVal = existing ? existing.status : "recibida";
+    var statusVal = existing ? existing.status : (effectiveTipo === "bacheo" ? "en_proceso" : "recibida");
     var isPostponed = existing ? Boolean(existing.is_postponed) : false;
     var pii = (existing && existing.sensitive_payload) || {};
     var currentStep = 1;
     var totalSteps = 5;
 
-    var stepNames = [
-      "Tipo de Solicitud y Entrega",
-      "Quién Gestionó la Solicitud",
-      "Ubicación y Mapa GIS",
-      "Materiales, Alcance y Solicitante",
-      "Estado del Acta y Seguimiento"
-    ];
+    var stepNames = effectiveTipo === "bacheo"
+      ? [
+          "Origen de la Intervención",
+          "Coordinador / Cuadrilla",
+          "Tramo de Bacheo y Mapa GIS",
+          "Asfalto, Viviendas y Centro de Votación",
+          "Fecha Programada y Foto Antes"
+        ]
+      : [
+          "Tipo de Solicitud y Entrega",
+          "Quién Gestionó la Solicitud",
+          "Ubicación y Mapa GIS",
+          "Materiales, Alcance y Solicitante",
+          "Estado del Acta y Seguimiento"
+        ];
 
     function blankIfZero(n) { return n && n > 0 ? String(n) : ""; }
     var invItems = state.inventoryItems || [];
@@ -1465,6 +1528,7 @@ window.SistemaNI.ui = (function () {
       if (invItem.slug === "cemento") return existing.mat_cemento || 0;
       if (invItem.slug === "laminas") return existing.mat_laminas || 0;
       if (invItem.slug === "lamparas") return existing.mat_luminarias || 0;
+      if (invItem.slug === "asfalto") return existing.mat_asfalto || 0;
       return 0;
     }
 
@@ -1498,11 +1562,17 @@ window.SistemaNI.ui = (function () {
       '    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:10px;border-bottom:1px solid rgba(148,163,184,0.25);">' +
       "      <div>" +
       '        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-      '          <span class="badge badge-sky">' + (effectiveTipo === "comunidad" ? "SOLICITUD DE COMUNIDAD" : "SOLICITUD DE FAMILIA") + "</span>" +
+      '          <span class="badge ' + (effectiveTipo === "bacheo" ? "badge-amarillo" : "badge-sky") + '">' + (effectiveTipo === "comunidad" ? "SOLICITUD DE COMUNIDAD" : effectiveTipo === "familia" ? "SOLICITUD DE FAMILIA" : "PUNTO DE BACHEO") + "</span>" +
       (existing ? '<span class="badge badge-dark">' + utils.escapeHtml(existing.code) + "</span>" : "") +
       '          <span id="sol-sara-pill" class="badge badge-sara ' + (saraChoice === "si" ? "" : "hidden") + '"><span class="sara-dot"></span>Sara Zelaya</span>' +
       "        </div>" +
-      '        <h2 style="font-size:19px;font-weight:800;margin-top:6px;">' + (existing ? "Editar Solicitud " + utils.escapeHtml(existing.code) : "Registro Formal · " + (effectiveTipo === "comunidad" ? "Comunidad" : "Familia")) + "</h2>" +
+      '        <h2 style="font-size:19px;font-weight:800;margin-top:6px;">' +
+      (existing
+        ? (effectiveTipo === "bacheo" ? "Editar Bacheo " : "Editar Solicitud ") + utils.escapeHtml(existing.code)
+        : effectiveTipo === "bacheo"
+          ? "Registro de Bacheo Vial"
+          : "Registro Formal · " + (effectiveTipo === "comunidad" ? "Comunidad" : "Familia")) +
+      "</h2>" +
       "      </div>" +
       '      <button type="button" id="sol-close-x" class="btn btn-soft" style="padding:8px 12px;">✕</button>' +
       "    </div>" +
@@ -1522,7 +1592,7 @@ window.SistemaNI.ui = (function () {
       "      </div>" +
       // PASO 2: Quién gestionó la solicitud
       '      <div data-wiz-pane="2" class="sub-card hidden" style="display:flex;flex-direction:column;gap:12px;">' +
-      '        <div class="field-label">2. ¿Quién gestionó la solicitud? *</div>' +
+      '        <div class="field-label">2. ' + (effectiveTipo === "bacheo" ? "¿Quién coordina / ejecuta este bacheo?" : "¿Quién gestionó la solicitud?") + " *</div>" +
       '        <div class="grid-2">' +
       '          <button type="button" id="gest-est-btn" class="btn ' + (gestorTipo === "estructura" ? "btn-primary" : "btn-soft") + '">Miembro de Estructura</button>' +
       '          <button type="button" id="gest-ext-btn" class="btn ' + (gestorTipo === "externo" ? "btn-primary" : "btn-soft") + '">Miembro Externo</button>' +
@@ -1548,7 +1618,9 @@ window.SistemaNI.ui = (function () {
       '        <div id="sol-risk-alerts" style="display:flex;flex-direction:column;gap:8px;"></div>' +
       (effectiveTipo === "comunidad"
         ? '<div><label class="field-label">Nombre de la Comunidad / Proyecto *</label><input id="sol-title" type="text" class="input-glass" value="' + utils.escapeHtml(existing ? existing.title : "") + '" placeholder="Ej. ADESCO Cantón Cerro Verde" /></div>'
-        : "") +
+        : effectiveTipo === "bacheo"
+          ? '<div><label class="field-label">Tramo / Calle / Punto de Bacheo *</label><input id="sol-title" type="text" class="input-glass" value="' + utils.escapeHtml(existing ? existing.title : "") + '" placeholder="Ej. Calle Principal entrada a Barrio El Centro" /></div>'
+          : "") +
       '        <div class="combo-wrap">' +
       '          <label class="field-label">3. Colonia, Barrio, Cantón o Caserío (Buscador o manual) *</label>' +
       '          <input id="sol-colonia" type="text" autocomplete="off" class="input-glass" placeholder="Busca barrio, colonia o cantón (o escribe uno nuevo)..." value="' + utils.escapeHtml(currentColonia) + '" />' +
@@ -1587,49 +1659,77 @@ window.SistemaNI.ui = (function () {
           "  </div>" +
           '  <input id="sol-vc-name" type="text" class="input-glass ' + (isVotingChoice === "si" ? "" : "hidden") + '" placeholder="Especificar Centro de Votación beneficiado *" value="' + utils.escapeHtml(existing && existing.voting_center_name ? existing.voting_center_name : "") + '" />' +
           "</div>"
-        : '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
-          '  <div class="field-label">Conteo Electoral Familiar *</div>' +
-          '  <div><label class="field-label">Miembros mayores de edad (Conteo de votos) *</label><input id="sol-fam-votos" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.adult_voters_count) : "") + '" /></div>' +
-          '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>🗳️ Votos mayores de edad:</span><strong id="sol-auto-votos" style="font-size:16px;">' + (existing ? existing.adult_voters_count : 0) + " votos</strong></div>" +
-          "</div>") +
-      '        <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">' +
-      '          <div class="field-label">Datos del Beneficiario / Solicitante</div>' +
-      '          <div class="grid-2">' +
-      '            <div><label class="field-label">Nombre del Beneficiario *</label><input id="pii-name" type="text" class="input-glass" placeholder="Nombre completo del solicitante" value="' + utils.escapeHtml(pii.beneficiary_full_name || (effectiveTipo === "familia" && existing ? existing.title : "")) + '" /></div>' +
-      '            <div><label class="field-label">Teléfono del Solicitante</label><input id="pii-phone" type="text" class="input-glass" placeholder="7000-0000" value="' + utils.escapeHtml(pii.beneficiary_phone || "") + '" /></div>' +
-      "          </div>" +
-      '          <div><label class="field-label">Observaciones del Acta (opcional)</label><textarea id="pii-notes" rows="2" class="input-glass" placeholder="Notas u observaciones del acta...">' + utils.escapeHtml(pii.notes || "") + "</textarea></div>" +
-      "        </div>" +
+        : effectiveTipo === "familia"
+          ? '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
+            '  <div class="field-label">Conteo Electoral Familiar *</div>' +
+            '  <div><label class="field-label">Miembros mayores de edad (Conteo de votos) *</label><input id="sol-fam-votos" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.adult_voters_count) : "") + '" /></div>' +
+            '  <div class="alert alert-info" style="display:flex;justify-content:space-between;align-items:center;"><span>🗳️ Votos mayores de edad:</span><strong id="sol-auto-votos" style="font-size:16px;">' + (existing ? existing.adult_voters_count : 0) + " votos</strong></div>" +
+            "</div>"
+          : '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
+            '  <div class="field-label">Viviendas y Centro de Votación Beneficiados *</div>' +
+            '  <div><label class="field-label">¿Cuántas viviendas beneficia este bacheo? *</label><input id="sol-hogares" type="text" inputmode="numeric" placeholder="0" class="input-glass" value="' + (existing ? blankIfZero(existing.households_count) : "") + '" /></div>' +
+            '  <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid rgba(148,163,184,0.2);">' +
+            '    <span style="font-size:12px;font-weight:700;">🗳️ ¿Beneficia a algún Centro de Votación? *</span>' +
+            '    <div style="display:flex;gap:6px;">' +
+            '      <button type="button" id="vc-si" class="btn ' + (isVotingChoice === "si" ? "btn-primary" : "btn-soft") + '" style="padding:6px 12px;">Sí</button>' +
+            '      <button type="button" id="vc-no" class="btn ' + (isVotingChoice === "no" ? "btn-primary" : "btn-soft") + '" style="padding:6px 12px;">No</button>' +
+            "    </div>" +
+            "  </div>" +
+            '  <input id="sol-vc-name" type="text" class="input-glass ' + (isVotingChoice === "si" ? "" : "hidden") + '" placeholder="Especificar Centro de Votación beneficiado *" value="' + utils.escapeHtml(existing && existing.voting_center_name ? existing.voting_center_name : "") + '" />' +
+            "</div>") +
+      (effectiveTipo !== "bacheo"
+        ? '        <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">' +
+          '          <div class="field-label">Datos del Beneficiario / Solicitante</div>' +
+          '          <div class="grid-2">' +
+          '            <div><label class="field-label">Nombre del Beneficiario *</label><input id="pii-name" type="text" class="input-glass" placeholder="Nombre completo del solicitante" value="' + utils.escapeHtml(pii.beneficiary_full_name || (effectiveTipo === "familia" && existing ? existing.title : "")) + '" /></div>' +
+          '            <div><label class="field-label">Teléfono del Solicitante</label><input id="pii-phone" type="text" class="input-glass" placeholder="7000-0000" value="' + utils.escapeHtml(pii.beneficiary_phone || "") + '" /></div>' +
+          "          </div>" +
+          '          <div><label class="field-label">Observaciones del Acta (opcional)</label><textarea id="pii-notes" rows="2" class="input-glass" placeholder="Notas u observaciones del acta...">' + utils.escapeHtml(pii.notes || "") + "</textarea></div>" +
+          "        </div>"
+        : '        <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">' +
+          '          <label class="field-label">Observaciones del Bacheo / Ruta (opcional)</label>' +
+          '          <textarea id="pii-notes" rows="2" class="input-glass" placeholder="Ej. Bacheo continuo hacia la salida norte, tramos dañados...">' + utils.escapeHtml(pii.notes || "") + "</textarea>" +
+          "        </div>") +
       "      </div>" +
-      // PASO 5: Acta Recibida / Estado, Sara Zelaya y Anexos (solo en Entregada)
+      // PASO 5: Programación / Estado y Evidencia
       '      <div data-wiz-pane="5" class="hidden" style="display:flex;flex-direction:column;gap:12px;">' +
       '        <div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
-      '          <div class="field-label">5. Estado del Acta y Fechas</div>' +
+      '          <div class="field-label">5. ' + (effectiveTipo === "bacheo" ? "Fecha Programada de Bacheo y Evidencia Inicial" : "Estado del Acta y Fechas") + "</div>" +
       (existing
-        ? '        <div class="grid-3">' +
-          ["recibida", "en_proceso", "entregada"]
+        ? '        <div class="' + (effectiveTipo === "bacheo" ? "grid-2" : "grid-3") + '">' +
+          (effectiveTipo === "bacheo" ? ["en_proceso", "entregada"] : ["recibida", "en_proceso", "entregada"])
             .map(function (st) {
-              return '<button type="button" data-sol-st="' + st + '" class="btn ' + (statusVal === st ? "btn-primary" : "btn-soft") + '">' + st.replace("_", " ").toUpperCase() + "</button>";
+              var lbl = effectiveTipo === "bacheo" ? (st === "en_proceso" ? "PROGRAMADO / EN PROCESO" : "FINALIZADO") : st.replace("_", " ").toUpperCase();
+              return '<button type="button" data-sol-st="' + st + '" class="btn ' + (statusVal === st ? "btn-primary" : "btn-soft") + '">' + lbl + "</button>";
             })
             .join("") +
           "        </div>"
-        : '        <div class="alert alert-info" style="padding:10px 12px;">Estado inicial: <strong>RECIBIDA</strong> · El semáforo de 30 días iniciará desde la fecha y hora de recepción del acta.</div>') +
+        : effectiveTipo === "bacheo"
+          ? '        <div class="alert alert-info" style="padding:10px 12px;">Estado inicial directo: <strong>PROGRAMADO / EN PROCESO</strong> · Define la fecha para hacer el bacheo y adjunta la foto del Antes (o podrás subir Antes y Después al finalizar).</div>'
+          : '        <div class="alert alert-info" style="padding:10px 12px;">Estado inicial: <strong>RECIBIDA</strong> · El semáforo de 30 días iniciará desde la fecha y hora de recepción del acta.</div>') +
       '          <div id="step5-received-wrap">' +
       '            <label class="field-label">Fecha y hora de recepción del acta (12h a. m. / p. m.) *</label>' +
       utils.render12hPickerHtml("sol-received", existing ? existing.received_at : new Date().toISOString(), false) +
       "          </div>" +
       '          <div id="step5-delivery-wrap" class="hidden" style="display:flex;flex-direction:column;gap:8px;">' +
-      '            <div><label class="field-label">Fecha y hora programada de entrega (12h · alarma 5h antes) *</label>' +
-      utils.render12hPickerHtml("sol-sched", existing && existing.scheduled_delivery_at ? existing.scheduled_delivery_at : "", false) +
+      '            <div><label class="field-label">' + (effectiveTipo === "bacheo" ? "Fecha y hora programada del bacheo (12h · alarma 5h antes) *" : "Fecha y hora programada de entrega (12h · alarma 5h antes) *") + "</label>" +
+      utils.render12hPickerHtml("sol-sched", existing && existing.scheduled_delivery_at ? existing.scheduled_delivery_at : "", !existing && effectiveTipo === "bacheo") +
       "            </div>" +
       '            <div class="alert alert-success">' +
       '              <div class="field-label" style="color:#065f46;">Verificación Obligatoria · Sara Zelaya *</div>' +
-      '              <p style="font-size:11px;margin-bottom:8px;">Confirma si Sara Zelaya asistirá o participa en esta entrega programada.</p>' +
+      '              <p style="font-size:11px;margin-bottom:8px;">Confirma si Sara Zelaya asistirá o participa en esta actividad programada.</p>' +
       '              <div class="grid-2">' +
       '                <button type="button" id="sara-si" class="btn ' + (saraChoice === "si" ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Sí · Sara Zelaya</button>' +
       '                <button type="button" id="sara-no" class="btn ' + (saraChoice === "no" ? "btn-primary" : "btn-soft") + '">No asiste</button>' +
       "              </div>" +
       "            </div>" +
+      (!existing && effectiveTipo === "bacheo"
+        ? '        <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">' +
+          '          <div class="field-label" style="margin:0;">📷 Foto del Antes (Opcional al programar; requerida o agregable al finalizar)</div>' +
+          '          <label class="btn btn-soft" style="border:1px dashed #06b6d4;cursor:pointer;">📷 Seleccionar Foto Antes<input id="sol-bacheo-antes" type="file" accept="image/*" class="hidden" /></label>' +
+          '          <div id="sol-bacheo-antes-name" style="font-size:11.5px;font-weight:700;color:#0891b2;"></div>' +
+          "        </div>"
+        : "") +
       '            <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer;">' +
       '              <input id="sol-postponed" type="checkbox" ' + (isPostponed ? "checked" : "") + ' style="width:16px;height:16px;" />' +
       "              <span>Marcar entrega como pospuesta</span>" +
@@ -1745,8 +1845,8 @@ window.SistemaNI.ui = (function () {
         }
       }
       if (step === 3) {
-        if (effectiveTipo === "comunidad" && !document.getElementById("sol-title").value.trim()) {
-          showStepErr("Ingresa el nombre de la Comunidad / Proyecto.");
+        if ((effectiveTipo === "comunidad" || effectiveTipo === "bacheo") && !document.getElementById("sol-title").value.trim()) {
+          showStepErr(effectiveTipo === "bacheo" ? "Ingresa el tramo, calle o punto del bacheo." : "Ingresa el nombre de la Comunidad / Proyecto.");
           return false;
         }
         if (!document.getElementById("sol-colonia").value.trim()) {
@@ -1770,14 +1870,28 @@ window.SistemaNI.ui = (function () {
             showStepErr("Especifica cuál Centro de Votación se beneficia.");
             return false;
           }
-        } else {
+        } else if (effectiveTipo === "bacheo") {
+          var bhVal = document.getElementById("sol-hogares").value.trim();
+          if (bhVal === "") {
+            showStepErr("Ingresa cuántas viviendas beneficia este bacheo (puedes indicar 0 si no aplica).");
+            return false;
+          }
+          if (isVotingChoice === "unset") {
+            showStepErr("Selecciona Sí o No en '¿Beneficia a algún Centro de Votación?'.");
+            return false;
+          }
+          if (isVotingChoice === "si" && !document.getElementById("sol-vc-name").value.trim()) {
+            showStepErr("Especifica cuál Centro de Votación se beneficia.");
+            return false;
+          }
+        } else if (effectiveTipo === "familia") {
           var fvStr = document.getElementById("sol-fam-votos").value.trim();
           if (fvStr === "") {
             showStepErr("Ingresa la cantidad de miembros mayores de edad (conteo de votos).");
             return false;
           }
         }
-        if (!document.getElementById("pii-name").value.trim()) {
+        if (effectiveTipo !== "bacheo" && !document.getElementById("pii-name").value.trim()) {
           showStepErr("Ingresa el nombre del beneficiario / solicitante.");
           return false;
         }
@@ -2006,13 +2120,15 @@ window.SistemaNI.ui = (function () {
       refreshRisks();
     });
 
-    if (effectiveTipo === "comunidad") {
-      function updateBenef() {
-        var p = Math.max(0, Number(document.getElementById("sol-pers-hogar").value) || 0);
-        document.getElementById("sol-auto-benef").textContent = String(p);
+    if (effectiveTipo === "comunidad" || effectiveTipo === "bacheo") {
+      if (effectiveTipo === "comunidad") {
+        function updateBenef() {
+          var p = Math.max(0, Number(document.getElementById("sol-pers-hogar").value) || 0);
+          document.getElementById("sol-auto-benef").textContent = String(p);
+        }
+        document.getElementById("sol-hogares").addEventListener("input", updateBenef);
+        document.getElementById("sol-pers-hogar").addEventListener("input", updateBenef);
       }
-      document.getElementById("sol-hogares").addEventListener("input", updateBenef);
-      document.getElementById("sol-pers-hogar").addEventListener("input", updateBenef);
 
       document.getElementById("vc-si").addEventListener("click", function () {
         isVotingChoice = "si";
@@ -2028,11 +2144,21 @@ window.SistemaNI.ui = (function () {
         vcn.classList.add("hidden");
         vcn.value = "";
       });
-    } else {
+    } else if (effectiveTipo === "familia") {
       var fv = document.getElementById("sol-fam-votos");
       fv.addEventListener("input", function () {
         var votos = Math.max(0, Number(fv.value) || 0);
         document.getElementById("sol-auto-votos").textContent = votos + " votos";
+      });
+    }
+
+    var bacheoAntesEl = document.getElementById("sol-bacheo-antes");
+    if (bacheoAntesEl) {
+      bacheoAntesEl.addEventListener("change", function () {
+        var nm = document.getElementById("sol-bacheo-antes-name");
+        if (nm) {
+          nm.textContent = bacheoAntesEl.files && bacheoAntesEl.files[0] ? "✓ Foto seleccionada: " + bacheoAntesEl.files[0].name : "";
+        }
       });
     }
 
@@ -2150,16 +2276,19 @@ window.SistemaNI.ui = (function () {
       saveBtn.textContent = "Guardando...";
 
       var coloniaFinal = colInput.value.trim();
-      var isVotingBool = effectiveTipo === "comunidad" && isVotingChoice === "si";
+      var isVotingBool = (effectiveTipo === "comunidad" || effectiveTipo === "bacheo") && isVotingChoice === "si";
       var vcFinal = isVotingBool ? document.getElementById("sol-vc-name").value.trim() : "";
-      var benefName = document.getElementById("pii-name").value.trim();
-      var benefPhone = document.getElementById("pii-phone").value.trim();
-      var finalTitle = effectiveTipo === "comunidad" ? document.getElementById("sol-title").value.trim() : benefName;
+      var benefNameEl = document.getElementById("pii-name");
+      var benefPhoneEl = document.getElementById("pii-phone");
+      var benefName = benefNameEl ? benefNameEl.value.trim() : gNombre;
+      var benefPhone = benefPhoneEl ? benefPhoneEl.value.trim() : gContacto;
+      var finalTitle = effectiveTipo === "familia" ? benefName : document.getElementById("sol-title").value.trim();
 
       var materialsList = [];
       var matCem = 0;
       var matLam = 0;
       var matLum = 0;
+      var matAsf = 0;
       modalRoot.querySelectorAll("[data-mat-item-id]").forEach(function (el) {
         var q = Math.max(0, Number(el.value) || 0);
         if (q > 0) {
@@ -2168,6 +2297,7 @@ window.SistemaNI.ui = (function () {
           if (slug === "cemento") matCem = q;
           if (slug === "laminas") matLam = q;
           if (slug === "lamparas") matLum = q;
+          if (slug === "asfalto") matAsf = q;
         }
       });
 
@@ -2190,15 +2320,18 @@ window.SistemaNI.ui = (function () {
         mat_cemento: matCem,
         mat_laminas: matLam,
         mat_luminarias: matLum,
+        mat_asfalto: matAsf,
         mat_otros: document.getElementById("sol-otros").value.trim(),
         is_voting_center: isVotingBool,
         voting_center_name: vcFinal,
-        households_count: effectiveTipo === "comunidad" ? Math.max(0, Number(document.getElementById("sol-hogares").value) || 0) : 1,
+        households_count: (effectiveTipo === "comunidad" || effectiveTipo === "bacheo") ? Math.max(0, Number(document.getElementById("sol-hogares").value) || 0) : 0,
         members_per_household: effectiveTipo === "comunidad" ? Math.max(1, Number(document.getElementById("sol-pers-hogar").value) || 1) : 1,
         benefited_people_count:
           effectiveTipo === "comunidad"
             ? Math.max(0, Number(document.getElementById("sol-pers-hogar").value) || 0)
-            : Math.max(1, famVotos),
+            : effectiveTipo === "familia"
+              ? Math.max(1, famVotos)
+              : 0,
         family_members_total: effectiveTipo === "familia" ? Math.max(1, famVotos) : 1,
         adult_voters_count: famVotos,
         sara_zelaya_verified: statusVal === "en_proceso" ? (saraChoice !== "unset") : (existing ? Boolean(existing.sara_zelaya_verified) : false),
@@ -2213,10 +2346,17 @@ window.SistemaNI.ui = (function () {
         notes: document.getElementById("pii-notes").value.trim()
       };
 
+      var bacheoAntesFile = (!existing && effectiveTipo === "bacheo" && bacheoAntesEl && bacheoAntesEl.files) ? bacheoAntesEl.files[0] : null;
       var req = existing ? api.updateSolicitud(existing.id, payload) : api.createSolicitud(payload);
       req
-        .then(function () {
-          return api.ensureColoniaExists(coloniaFinal, currentLat, currentLng, isVotingBool, vcFinal);
+        .then(function (savedRes) {
+          var p = api.ensureColoniaExists(coloniaFinal, currentLat, currentLng, isVotingBool, vcFinal);
+          if (bacheoAntesFile && savedRes && savedRes.id) {
+            return p.then(function () {
+              return api.uploadOptimizedAnexo(savedRes.id, "antes", bacheoAntesFile, state.profile.id);
+            });
+          }
+          return p;
         })
         .then(function () {
           closeModal();
@@ -2391,12 +2531,14 @@ window.SistemaNI.ui = (function () {
 
   function openDeliverModal(state, solicitud, onConfirmed) {
     var modalRoot = document.getElementById("modal-root");
+    var isBacheo = solicitud.tipo === "bacheo";
+    var confirmLabel = isBacheo ? "✓ Confirmar y Finalizar Bacheo" : "✓ Confirmar y Marcar Entregada";
     modalRoot.innerHTML =
       '<div class="modal-backdrop">' +
       '  <div class="glass-strong modal-box" style="max-width:660px;">' +
       '    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">' +
       "      <div>" +
-      '        <span class="badge badge-verde">Completar Entrega</span> ' +
+      '        <span class="badge badge-verde">' + (isBacheo ? "Finalizar Bacheo" : "Completar Entrega") + "</span> " +
       '        <span class="badge badge-dark">' + utils.escapeHtml(solicitud.code) + "</span>" +
       (solicitud.sara_zelaya_present ? ' <span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
       '        <h3 style="font-size:19px;font-weight:800;margin-top:6px;">' + utils.escapeHtml(solicitud.title) + "</h3>" +
@@ -2405,7 +2547,7 @@ window.SistemaNI.ui = (function () {
       '      <button type="button" id="dlv-close" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
       "    </div>" +
       '    <div class="sub-card" style="margin-top:16px;display:flex;flex-direction:column;gap:10px;">' +
-      '      <div class="field-label">📷 Anexos Fotográficos de la Entrega (Antes / Después — WebP Optimizado)</div>' +
+      '      <div class="field-label">📷 ' + (isBacheo ? "Fotos del Bacheo (Antes y Después de una sola vez — WebP)" : "Anexos Fotográficos de la Entrega (Antes / Después — WebP Optimizado)") + "</div>" +
       '      <div class="grid-2">' +
       '        <label class="btn btn-soft" style="border:1px dashed #06b6d4;cursor:pointer;">📷 Subir Foto Antes<input id="dlv-up-antes" type="file" accept="image/*" class="hidden" /></label>' +
       '        <label class="btn btn-soft" style="border:1px dashed #10b981;cursor:pointer;">📷 Subir Foto Después<input id="dlv-up-despues" type="file" accept="image/*" class="hidden" /></label>' +
@@ -2416,7 +2558,7 @@ window.SistemaNI.ui = (function () {
       '    <div id="dlv-err" class="alert alert-danger hidden" style="margin-top:12px;"></div>' +
       '    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">' +
       '      <button type="button" id="dlv-cancel" class="btn btn-soft">Cancelar</button>' +
-      '      <button type="button" id="dlv-confirm" class="btn btn-emerald">✓ Confirmar y Marcar Entregada</button>' +
+      '      <button type="button" id="dlv-confirm" class="btn btn-emerald">' + confirmLabel + "</button>" +
       "    </div>" +
       "  </div>" +
       "</div>";
@@ -2446,7 +2588,7 @@ window.SistemaNI.ui = (function () {
           er.textContent = err.message;
           er.classList.remove("hidden");
           btn.disabled = false;
-          btn.textContent = "✓ Confirmar y Marcar Entregada";
+          btn.textContent = confirmLabel;
         });
     });
   }
@@ -2464,8 +2606,8 @@ window.SistemaNI.ui = (function () {
       "      <div>" +
       '        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' +
       '          <span class="badge badge-dark">' + utils.escapeHtml(s.code) + "</span>" +
-      '          <span class="badge badge-verde">✓ ENTREGADA</span>' +
-      '          <span class="badge badge-sky">' + (s.tipo === "comunidad" ? "COMUNIDAD" : "FAMILIA") + "</span>" +
+      '          <span class="badge badge-verde">' + (s.tipo === "bacheo" ? "✓ BACHEO FINALIZADO" : "✓ ENTREGADA") + "</span>" +
+      '          <span class="badge ' + (s.tipo === "bacheo" ? "badge-amarillo" : "badge-sky") + '">' + (s.tipo === "comunidad" ? "COMUNIDAD" : s.tipo === "familia" ? "FAMILIA" : "BACHEO") + "</span>" +
       '          <span class="badge ' + (s.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + (s.origin_type === "consejo" ? "CONSEJO" : "ESTRUCTURA") + "</span>" +
       '          <span class="badge ' + sem.badgeClass + '">' + utils.escapeHtml(sem.label) + "</span>" +
       (s.sara_zelaya_present ? '          <span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
@@ -2489,15 +2631,17 @@ window.SistemaNI.ui = (function () {
       '          <div style="font-size:13px;font-weight:800;">' +
       (s.tipo === "comunidad"
         ? (s.households_count || 0) + " hogares · " + (s.benefited_people_count || 0) + " personas"
-        : (s.adult_voters_count || 0) + " votos mayores de edad") +
+        : s.tipo === "bacheo"
+          ? (s.households_count || 0) + " viviendas beneficiadas"
+          : (s.adult_voters_count || 0) + " votos mayores de edad") +
       "          </div>" +
       '          <div style="font-size:12px;color:#334155;font-weight:600;margin-top:6px;">' + utils.escapeHtml(utils.formatMaterials(s)) + "</div>" +
       "        </div>" +
       '        <div class="sub-card">' +
-      '          <div class="field-label">Gestión y Solicitante</div>' +
-      '          <div style="font-size:12.5px;font-weight:700;">Gestionó: ' + utils.escapeHtml(s.gestor_nombre || "—") + "</div>" +
-      '          <div style="font-size:12px;color:#475569;margin-top:3px;">Beneficiario: ' + utils.escapeHtml(pii.beneficiary_full_name || s.title) + "</div>" +
-      (pii.beneficiary_phone ? '<div style="font-size:11.5px;color:#64748b;margin-top:2px;">Tel: ' + utils.escapeHtml(pii.beneficiary_phone) + "</div>" : "") +
+      '          <div class="field-label">' + (s.tipo === "bacheo" ? "Coordinación y Responsable" : "Gestión y Solicitante") + "</div>" +
+      '          <div style="font-size:12.5px;font-weight:700;">' + (s.tipo === "bacheo" ? "Coordinó: " : "Gestionó: ") + utils.escapeHtml(s.gestor_nombre || "—") + "</div>" +
+      (s.tipo !== "bacheo" ? '<div style="font-size:12px;color:#475569;margin-top:3px;">Beneficiario: ' + utils.escapeHtml(pii.beneficiary_full_name || s.title) + "</div>" : "") +
+      (s.tipo !== "bacheo" && pii.beneficiary_phone ? '<div style="font-size:11.5px;color:#64748b;margin-top:2px;">Tel: ' + utils.escapeHtml(pii.beneficiary_phone) + "</div>" : "") +
       "        </div>" +
       "      </div>" +
       '      <div class="sub-card">' +

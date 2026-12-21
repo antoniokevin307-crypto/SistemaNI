@@ -51,7 +51,7 @@ window.SistemaNI = window.SistemaNI || {};
 
   function syncTabFromHash() {
     var h = (window.location.hash || "").replace(/^#\/?/, "");
-    var publicTabs = ["comunidades", "familias", "gis", "calendario", "estructura"];
+    var publicTabs = ["comunidades", "familias", "bacheo", "gis", "calendario", "estructura"];
     var staffTabs = ["inventario", "reportes", "ia"];
     if (publicTabs.indexOf(h) !== -1) {
       state.activeTab = h;
@@ -325,6 +325,7 @@ window.SistemaNI = window.SistemaNI || {};
     setReportSolId: function (id) { state.reportSolId = id; renderCurrentTab(); },
     refresh: refreshAllData,
     rerender: renderCurrentTab,
+    navigateTo: navigateTo,
     setSuperSubTab: function (sub) {
       state.superSubTab = sub;
       state.superMsg = null;
@@ -439,6 +440,8 @@ window.SistemaNI = window.SistemaNI || {};
       ui.renderKanban(mainEl, state, "comunidad", handlers);
     } else if (state.activeTab === "familias") {
       ui.renderKanban(mainEl, state, "familia", handlers);
+    } else if (state.activeTab === "bacheo") {
+      ui.renderKanban(mainEl, state, "bacheo", handlers);
     } else if (state.activeTab === "gis") {
       ui.renderGisView(mainEl, state, handlers);
     } else if (state.activeTab === "calendario") {
@@ -464,7 +467,7 @@ window.SistemaNI = window.SistemaNI || {};
 
   // Live 1-second timer update for Kanban cards
   setInterval(function () {
-    if (state.activeTab !== "comunidades" && state.activeTab !== "familias") return;
+    if (state.activeTab !== "comunidades" && state.activeTab !== "familias" && state.activeTab !== "bacheo") return;
     var nowMs = Date.now();
     state.solicitudes.forEach(function (s) {
       var el = document.querySelector('[data-timer-id="' + s.id + '"]');

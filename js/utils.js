@@ -76,6 +76,7 @@ window.SistemaNI.utils = (function () {
         }
       });
     } else {
+      if (s.mat_asfalto > 0) parts.push(s.mat_asfalto + " bolsas de asfalto");
       if (s.mat_cemento > 0) parts.push(s.mat_cemento + " cemento");
       if (s.mat_laminas > 0) parts.push(s.mat_laminas + " láminas");
       if (s.mat_luminarias > 0) parts.push(s.mat_luminarias + " lámparas");
