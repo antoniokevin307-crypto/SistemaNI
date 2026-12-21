@@ -206,12 +206,13 @@ window.SistemaNI.utils = (function () {
       "CALSCALE:GREGORIAN",
       "METHOD:PUBLISH",
       "X-WR-CALNAME:Sistema NI - Santiago de María",
-      "X-WR-TIMEZONE:America/El_Salvador"
+      "X-WR-TIMEZONE:America/El_Salvador",
+      "REFRESH-INTERVAL;VALUE=DURATION:PT1M",
+      "X-PUBLISHED-TTL:PT1M"
     ];
 
-    events.forEach(function (ev) {
+    events.filter(function (ev) { return ev.sync_status !== "cancelado"; }).forEach(function (ev) {
       var alarmH = Math.max(1, Math.round((ev.alarm_minutes_before || 300) / 60));
-      var cancelled = ev.sync_status === "cancelado";
       lines.push(
         "BEGIN:VEVENT",
         "UID:" + ev.uid_ics,
@@ -223,19 +224,21 @@ window.SistemaNI.utils = (function () {
         "DESCRIPTION:" + escapeIcs(ev.description),
         "LOCATION:" + escapeIcs(ev.location_text),
         "GEO:" + ev.lat + ";" + ev.lng,
+        "PRIORITY:1",
+        "X-APPLE-URGENT:TRUE",
         "CATEGORIES:" + (ev.sara_zelaya_present ? "Sara Zelaya,Ayuda Social" : "Ayuda Social"),
-        "STATUS:" + (cancelled ? "CANCELLED" : "CONFIRMED")
+        "STATUS:CONFIRMED",
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        "TRIGGER:-PT" + alarmH + "H",
+        "DESCRIPTION:" + escapeIcs("ALERTA CRÍTICA " + alarmH + "h antes: " + ev.title),
+        "END:VALARM",
+        "BEGIN:VALARM",
+        "ACTION:AUDIO",
+        "TRIGGER:-PT15M",
+        "END:VALARM",
+        "END:VEVENT"
       );
-      if (!cancelled) {
-        lines.push(
-          "BEGIN:VALARM",
-          "ACTION:DISPLAY",
-          "TRIGGER:-PT" + alarmH + "H",
-          "DESCRIPTION:" + escapeIcs("Alarma " + alarmH + "h antes: " + ev.title),
-          "END:VALARM"
-        );
-      }
-      lines.push("END:VEVENT");
     });
     lines.push("END:VCALENDAR");
 

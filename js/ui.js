@@ -6,20 +6,37 @@ window.SistemaNI.ui = (function () {
   var gis = window.SistemaNI.gis;
   var cfg = window.SistemaNI.CONFIG;
 
+  var niTapCount = 0;
+  var niTapTimer = null;
+
   function renderNavbar(state, onNavigate, onOpenLogin) {
     var tabsEl = document.getElementById("nav-tabs");
     var chipEl = document.getElementById("nav-user-chip");
     var nameEl = document.getElementById("nav-user-name");
     var metaEl = document.getElementById("nav-user-meta");
-    var loginBtn = document.getElementById("open-login-btn");
+    var niBadge = document.getElementById("nav-ni-badge");
     var logoutBtn = document.getElementById("logout-btn");
     if (!tabsEl) return;
 
     var isStaff = Boolean(state.profile);
     chipEl.classList.toggle("hidden", !isStaff);
-    loginBtn.classList.toggle("hidden", isStaff);
     logoutBtn.classList.toggle("hidden", !isStaff);
-    loginBtn.onclick = onOpenLogin;
+
+    if (niBadge && !niBadge._sniTapBound) {
+      niBadge._sniTapBound = true;
+      niBadge.addEventListener("click", function (e) {
+        e.preventDefault();
+        if (state.profile) return;
+        niTapCount += 1;
+        clearTimeout(niTapTimer);
+        niTapTimer = setTimeout(function () { niTapCount = 0; }, 4500);
+        if (niTapCount >= 10) {
+          niTapCount = 0;
+          clearTimeout(niTapTimer);
+          onOpenLogin();
+        }
+      });
+    }
 
     if (isStaff) {
       nameEl.textContent = state.profile.full_name;
@@ -485,7 +502,6 @@ window.SistemaNI.ui = (function () {
       '      <div class="field-label">Materiales Asignados / Utilizados</div>' +
       '      <div style="font-size:13.5px;font-weight:700;color:#0f172a;">' + utils.escapeHtml(utils.formatMaterials(s)) + "</div>" +
       "    </div>" +
-      '    <div id="pub-ficha-map" class="map-box-mini"></div>' +
       buildGpsActionBarHtml(s, "pub-jump-gis") +
       '    <div style="display:flex;justify-content:flex-end;">' +
       '      <button type="button" id="pub-det-close-btn" class="btn btn-soft">Cerrar Ficha</button>' +
@@ -494,7 +510,6 @@ window.SistemaNI.ui = (function () {
       "</div>";
 
     function close() {
-      gis.destroyMiniMap();
       modalRoot.innerHTML = "";
     }
     document.getElementById("pub-det-x").addEventListener("click", close);
@@ -509,8 +524,6 @@ window.SistemaNI.ui = (function () {
         if (handlers && handlers.focusOnGis) handlers.focusOnGis(s.id);
       });
     }
-
-    gis.renderMiniMap("pub-ficha-map", s);
   }
 
   function renderGisView(container, state, handlers) {
