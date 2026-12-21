@@ -681,7 +681,7 @@ window.SistemaNI.ui = (function () {
         '      <a id="btn-connect-ios" href="' + liveFeedWebcal + '" class="btn ' + (iosConnected ? "btn-connected" : "btn-cyan") + '">' + (iosConnected ? "✓ Conectado al Calendario" : "📲 Conectar Calendario") + "</a>";
       infoBannerHtml =
         '  <div class="alert alert-info" style="margin-top:14px;">' +
-        '    <div>📱 <strong>iPhone / iPad detectado:</strong> Toca <strong>Conectar Calendario</strong> para suscribir tu app Calendario de Apple directamente. Cada entrega nueva, cambio o cancelación se sincronizará sola con <strong>alarma 5 horas antes</strong>.</div>' +
+        '    <div>📱 <strong>iPhone / iPad detectado:</strong> Toca <strong>Conectar Calendario</strong> una sola vez para suscribirte al feed oficial vigente. No necesitas volver a conectarte cuando se agreguen nuevas actividades o bacheos: tu iPhone se actualiza solo según <strong>Ajustes → Calendario → Cuentas → Obtener datos</strong> (recomendado: <strong>Cada 15 minutos</strong>) o al deslizar hacia abajo dentro de <strong>Calendarios</strong>.</div>' +
         '    <div style="margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">' +
         '      <button id="btn-copy-feed-fallback" type="button" class="btn btn-soft" style="padding:5px 10px;font-size:11.5px;">🔗 Si abriste desde WhatsApp/Instagram y no abrió, copiar enlace</button>' +
         '      <span id="copy-feed-ok" class="hidden" style="color:#065f46;font-weight:800;font-size:12px;">¡Enlace copiado! Pégalo en Ajustes → Calendario → Cuentas → Añadir cuenta → Otra → Añadir calendario suscrito.</span>' +
