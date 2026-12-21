@@ -152,9 +152,11 @@ window.SistemaNI.ui = (function () {
 
     var filtered = scoped.filter(function (s) {
       if (state.onlySara && !s.sara_zelaya_present) return false;
-      if (state.originFilter !== "all" && (s.origin_type || "estructura") !== state.originFilter) return false;
-      var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at, nowMs);
-      if (state.semFilter !== "all" && sem.color !== state.semFilter) return false;
+      if (tipo !== "bacheo" && state.originFilter !== "all" && (s.origin_type || "estructura") !== state.originFilter) return false;
+      if (tipo !== "bacheo") {
+        var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at, nowMs);
+        if (state.semFilter !== "all" && sem.color !== state.semFilter) return false;
+      }
       if (!q) return true;
       return (
         s.title.toLowerCase().indexOf(q) !== -1 ||
@@ -251,17 +253,19 @@ window.SistemaNI.ui = (function () {
             .join("") +
           "    </div>"
         : "") +
-      '    <div class="pill-group">' +
-      ["all", "verde", "amarillo", "rojo"]
-        .map(function (c) {
-          return (
-            '<button type="button" data-sem="' + c + '" class="pill-btn ' + (state.semFilter === c ? "active" : "") + '">' +
-            (c === "all" ? "Semáforo" : c.charAt(0).toUpperCase() + c.slice(1)) +
-            "</button>"
-          );
-        })
-        .join("") +
-      "    </div>" +
+      (tipo !== "bacheo"
+        ? '    <div class="pill-group">' +
+          ["all", "verde", "amarillo", "rojo"]
+            .map(function (c) {
+              return (
+                '<button type="button" data-sem="' + c + '" class="pill-btn ' + (state.semFilter === c ? "active" : "") + '">' +
+                (c === "all" ? "Semáforo" : c.charAt(0).toUpperCase() + c.slice(1)) +
+                "</button>"
+              );
+            })
+            .join("") +
+          "    </div>"
+        : "") +
       '    <button id="btn-filter-sara" type="button" class="btn ' + (state.onlySara ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Sara Zelaya</button>' +
       "  </div>" +
       "</div>";
@@ -288,19 +292,24 @@ window.SistemaNI.ui = (function () {
         html += '<div style="border:1px dashed #cbd5e1;border-radius:16px;padding:34px 12px;text-align:center;font-size:12px;font-weight:700;color:#94a3b8;">Sin solicitudes en ' + col.title + "</div>";
       } else {
         cards.forEach(function (item) {
+          var isBac = item.tipo === "bacheo";
           var sem = utils.getSemaphoreMeta(item.received_at, item.delivered_at, nowMs);
           var timer = utils.formatLiveTimer(item.received_at, item.delivered_at, nowMs);
           var orig = item.origin_type === "consejo" ? "Consejo" : "Estructura";
+          var cardRingClass = isBac ? (item.status === "entregada" ? "bacheo-done" : "bacheo-prog") : sem.ringClass;
+          var thirdBadgeHtml = isBac
+            ? '<span class="badge ' + (item.status === "entregada" ? "badge-verde" : "badge-amarillo") + '">' + (item.status === "entregada" ? "FINALIZADO" : "PROGRAMADO") + "</span>"
+            : '<span class="badge ' + sem.badgeClass + '">' + utils.escapeHtml(sem.label) + "</span>";
           html +=
-            '<article ' + (canEdit ? 'draggable="true"' : "") + ' data-card-id="' + item.id + '" class="glass-strong kanban-card ' + sem.ringClass + '">' +
+            '<article ' + (canEdit ? 'draggable="true"' : "") + ' data-card-id="' + item.id + '" class="glass-strong kanban-card ' + cardRingClass + '">' +
             '  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
             '    <span class="badge" style="background:rgba(15,23,42,0.06);color:#334155;">' + utils.escapeHtml(item.code) + "</span>" +
             '    <span class="badge ' + (item.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + orig + "</span>" +
-            '    <span class="badge ' + sem.badgeClass + '">' + utils.escapeHtml(sem.label) + "</span>" +
+            thirdBadgeHtml +
             "  </div>" +
             '  <h3 style="font-size:14px;font-weight:800;margin-top:8px;">' + utils.escapeHtml(item.title) + "</h3>" +
             '  <p style="font-size:12px;font-weight:600;color:#64748b;margin-top:3px;">📍 ' + utils.escapeHtml(item.colonia_canton) + " · " + item.radius_meters + "m</p>" +
-            (item.gestor_nombre ? '<p style="font-size:11px;font-weight:600;color:#475569;margin-top:2px;">Gestionó: ' + utils.escapeHtml(item.gestor_nombre) + "</p>" : "") +
+            (item.gestor_nombre ? '<p style="font-size:11px;font-weight:600;color:#475569;margin-top:2px;">' + (isBac ? "Coordinó: " : "Gestionó: ") + utils.escapeHtml(item.gestor_nombre) + "</p>" : "") +
             '  <p style="margin-top:8px;background:rgba(255,255,255,0.82);border-radius:12px;padding:7px 10px;font-size:11.5px;font-weight:600;color:#334155;">' +
             utils.escapeHtml(utils.formatMaterials(item)) +
             "  </p>" +
@@ -317,10 +326,15 @@ window.SistemaNI.ui = (function () {
             (item.concentration_alert ? '<span class="badge badge-rojo">Concentración</span>' : "") +
             "  </div>" +
             '  <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.25);font-size:11px;font-weight:700;color:#475569;">' +
-            '    <span>⏱ <span data-timer-id="' + item.id + '">' + timer + "</span></span>" +
-            (item.scheduled_delivery_at
-              ? '<span style="color:#0891b2;">📅 ' + utils.formatDateOnly(item.scheduled_delivery_at) + "</span>"
-              : "") +
+            (isBac
+              ? (item.scheduled_delivery_at
+                  ? '<span style="color:#0891b2;">📅 ' + utils.formatDateTime12h(item.scheduled_delivery_at) + "</span>"
+                  : "<span>📅 Fecha programada</span>") +
+                (item.delivered_at ? '<span style="color:#059669;">✅ ' + utils.formatDateOnly(item.delivered_at) + "</span>" : "")
+              : '    <span>⏱ <span data-timer-id="' + item.id + '">' + timer + "</span></span>" +
+                (item.scheduled_delivery_at
+                  ? '<span style="color:#0891b2;">📅 ' + utils.formatDateOnly(item.scheduled_delivery_at) + "</span>"
+                  : "")) +
             "  </div>" +
             (canEdit && col.id === "recibida"
               ? '<button type="button" data-move-process="' + item.id + '" class="btn btn-amber-soft" style="width:100%;margin-top:8px;padding:7px;">Pasar a En Proceso →</button>'
@@ -468,7 +482,7 @@ window.SistemaNI.ui = (function () {
         ? '          <span class="badge ' + (s.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + (s.origin_type === "consejo" ? "CONSEJO" : "ESTRUCTURA") + "</span>"
         : "") +
       '          <span class="badge ' + statusBadgeClass + '">' + utils.escapeHtml(statusLabel) + "</span>" +
-      '          <span class="badge ' + sem.badgeClass + '">' + utils.escapeHtml(sem.label) + "</span>" +
+      (s.tipo !== "bacheo" ? '          <span class="badge ' + sem.badgeClass + '">' + utils.escapeHtml(sem.label) + "</span>" : "") +
       (s.sara_zelaya_present ? '          <span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
       "        </div>" +
       '        <h3 style="font-size:21px;font-weight:800;margin-top:10px;color:#0f172a;line-height:1.25;">' + utils.escapeHtml(s.title) + "</h3>" +
@@ -603,6 +617,7 @@ window.SistemaNI.ui = (function () {
       '          <div><span style="display:inline-block;width:10px;height:10px;border-radius:999px;background:#10b981;margin-right:6px;"></span>Verde: 0–10 días</div>' +
       '          <div><span style="display:inline-block;width:10px;height:10px;border-radius:999px;background:#f59e0b;margin-right:6px;"></span>Amarillo: 11–20 días</div>' +
       '          <div><span style="display:inline-block;width:10px;height:10px;border-radius:999px;background:#ef4444;margin-right:6px;"></span>Rojo: 21–30+ días</div>' +
+      '          <div><span style="display:inline-block;width:10px;height:10px;border-radius:999px;background:#06b6d4;margin-right:6px;"></span>Cyan: Bacheo Programado</div>' +
       '          <div><span class="sara-dot" style="margin-right:6px;"></span>Punto verde superior: Sara Zelaya</div>' +
       "        </div>" +
       "      </div>" +
@@ -1208,7 +1223,7 @@ window.SistemaNI.ui = (function () {
           '"' + utils.formatMaterials(s).replace(/"/g, '""') + '"',
           s.benefited_people_count, s.adult_voters_count,
           s.sara_zelaya_present ? "Sí" : "No",
-          sem.color, s.received_at, s.delivered_at || ""
+          s.tipo === "bacheo" ? "N/A (Programado)" : sem.color, s.received_at, s.delivered_at || ""
         ].join(",");
       });
       var csv = "\uFEFF" + [headers.join(",")].concat(rows).join("\n");
@@ -2809,9 +2824,9 @@ window.SistemaNI.ui = (function () {
       '          <span class="badge badge-verde">' + (s.tipo === "bacheo" ? "✓ BACHEO FINALIZADO" : "✓ ENTREGADA") + "</span>" +
       '          <span class="badge ' + (s.tipo === "bacheo" ? "badge-amarillo" : "badge-sky") + '">' + (s.tipo === "comunidad" ? "COMUNIDAD" : s.tipo === "familia" ? "FAMILIA" : "🛣️ BACHEO") + "</span>" +
       (s.tipo !== "bacheo"
-        ? '          <span class="badge ' + (s.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + (s.origin_type === "consejo" ? "CONSEJO" : "ESTRUCTURA") + "</span>"
+        ? '          <span class="badge ' + (s.origin_type === "consejo" ? "badge-purple" : "badge-sky") + '">' + (s.origin_type === "consejo" ? "CONSEJO" : "ESTRUCTURA") + "</span>" +
+          '          <span class="badge ' + sem.badgeClass + '">' + utils.escapeHtml(sem.label) + "</span>"
         : "") +
-      '          <span class="badge ' + sem.badgeClass + '">' + utils.escapeHtml(sem.label) + "</span>" +
       (s.sara_zelaya_present ? '          <span class="badge badge-sara"><span class="sara-dot"></span>Sara Zelaya</span>' : "") +
       "        </div>" +
       '        <h2 style="font-size:21px;font-weight:800;margin-top:8px;">' + utils.escapeHtml(s.title) + "</h2>" +
@@ -2849,10 +2864,10 @@ window.SistemaNI.ui = (function () {
       buildGpsActionBarHtml(s, "ef-jump-gis") +
       '      <div class="sub-card">' +
       '        <div class="field-label">Línea de Tiempo</div>' +
-      '        <div class="grid-3" style="font-size:12px;font-weight:700;color:#334155;">' +
-      "          <div>📥 Recibida: " + utils.formatDateTime12h(s.received_at) + "</div>" +
+      '        <div class="' + (s.tipo === "bacheo" ? "grid-2" : "grid-3") + '" style="font-size:12px;font-weight:700;color:#334155;">' +
+      (s.tipo !== "bacheo" ? "          <div>📥 Recibida: " + utils.formatDateTime12h(s.received_at) + "</div>" : "") +
       "          <div>📅 Programada: " + (s.scheduled_delivery_at ? utils.formatDateTime12h(s.scheduled_delivery_at) : "—") + "</div>" +
-      "          <div>✅ Entregada: " + (s.delivered_at ? utils.formatDateTime12h(s.delivered_at) : "—") + " (⏱ " + dur + ")</div>" +
+      "          <div>✅ " + (s.tipo === "bacheo" ? "Finalizado: " : "Entregada: ") + (s.delivered_at ? utils.formatDateTime12h(s.delivered_at) : "—") + (s.tipo !== "bacheo" ? " (⏱ " + dur + ")" : "") + "</div>" +
       "        </div>" +
       (pii.notes ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.2);font-size:12px;color:#475569;"><strong>Observaciones:</strong> ' + utils.escapeHtml(pii.notes) + "</div>" : "") +
       "      </div>" +

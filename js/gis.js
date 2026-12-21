@@ -25,6 +25,21 @@ window.SistemaNI.gis = (function () {
     });
   }
 
+  function getItemVisualMeta(s) {
+    if (s.tipo === "bacheo") {
+      var done = s.status === "entregada";
+      return {
+        dotColor: done ? "#10b981" : "#06b6d4",
+        label: done ? "Bacheo Finalizado" : "Bacheo Programado"
+      };
+    }
+    var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at);
+    return {
+      dotColor: sem.dotColor,
+      label: sem.label + " (" + s.status.replace("_", " ") + ")"
+    };
+  }
+
   function renderOverview(containerId, solicitudes, canEdit, onSelectSolicitud, focusId) {
     var el = document.getElementById(containerId);
     if (!el) return;
@@ -48,19 +63,19 @@ window.SistemaNI.gis = (function () {
     var markersById = {};
 
     solicitudes.forEach(function (s) {
-      var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at);
+      var vis = getItemVisualMeta(s);
       var nav = utils.buildNavigationUrls(s.lat, s.lng);
       var circle = L.circle([s.lat, s.lng], {
         radius: s.radius_meters,
-        color: sem.dotColor,
-        fillColor: sem.dotColor,
+        color: vis.dotColor,
+        fillColor: vis.dotColor,
         fillOpacity: 0.16,
         weight: 2,
         dashArray: s.overlap_detected ? "5, 5" : undefined
       }).addTo(overviewGroup);
 
       var marker = L.marker([s.lat, s.lng], {
-        icon: makePinIcon(sem.dotColor, s.sara_zelaya_present)
+        icon: makePinIcon(vis.dotColor, s.sara_zelaya_present)
       }).addTo(overviewGroup);
       markersById[s.id] = { marker: marker, sol: s };
 
@@ -75,7 +90,7 @@ window.SistemaNI.gis = (function () {
         (s.sara_zelaya_present
           ? '<div style="display:inline-flex;align-items:center;gap:5px;background:#dcfce7;color:#15803d;padding:2px 8px;border-radius:999px;font-weight:700;font-size:11px;margin-bottom:4px"><span style="width:7px;height:7px;border-radius:999px;background:#22c55e;display:inline-block"></span>Sara Zelaya</div>'
           : "") +
-        '<div style="font-weight:700;color:' + sem.dotColor + ';margin-bottom:6px;">' + utils.escapeHtml(sem.label) + " (" + utils.escapeHtml(s.status.replace("_", " ")) + ")</div>" +
+        '<div style="font-weight:700;color:' + vis.dotColor + ';margin-bottom:6px;">' + utils.escapeHtml(vis.label) + "</div>" +
         '<div style="display:flex;gap:5px;margin-bottom:5px;">' +
         '  <a href="' + nav.googleMaps + '" target="_blank" rel="noreferrer" style="flex:1;text-align:center;padding:5px 6px;border-radius:8px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:800;text-decoration:none;border:1px solid #bfdbfe;">Google Maps</a>' +
         '  <a href="' + nav.waze + '" target="_blank" rel="noreferrer" style="flex:1;text-align:center;padding:5px 6px;border-radius:8px;background:#ecfeff;color:#0e7490;font-size:11px;font-weight:800;text-decoration:none;border:1px solid #a5f3fc;">Waze</a>' +
@@ -144,11 +159,11 @@ window.SistemaNI.gis = (function () {
     pickerGroup.clearLayers();
 
     (otherSolicitudes || []).forEach(function (s) {
-      var sem = utils.getSemaphoreMeta(s.received_at, s.delivered_at);
+      var vis = getItemVisualMeta(s);
       L.circle([s.lat, s.lng], {
         radius: s.radius_meters,
-        color: sem.dotColor,
-        fillColor: sem.dotColor,
+        color: vis.dotColor,
+        fillColor: vis.dotColor,
         fillOpacity: 0.08,
         weight: 1
       }).addTo(pickerGroup);
