@@ -1,0 +1,22 @@
+name: Mantener Supabase Activo (Keep-Alive Diario)
+
+on:
+  schedule:
+    # Ejecuta diariamente a las 07:00 UTC (1:00 a. m. El Salvador) para evitar pausa automática por inactividad
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST RPC keepalive_ping
+        run: |
+          RESPONSE=$(curl -sS -w "\nHTTP_STATUS:%{http_code}" \
+            -X POST "https://ezdfclxbniqhakpzwgxm.supabase.co/rest/v1/rpc/keepalive_ping" \
+            -H "apikey: sb_publishable_iet4vLnoMnTPAeIjN4DfWQ_UBivSvvL" \
+            -H "Authorization: Bearer sb_publishable_iet4vLnoMnTPAeIjN4DfWQ_UBivSvvL" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          echo "$RESPONSE"
+          echo "$RESPONSE" | grep -q "HTTP_STATUS:200"

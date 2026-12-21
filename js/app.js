@@ -298,8 +298,9 @@ window.SistemaNI = window.SistemaNI || {};
     },
     openDeliverModal: function (item) {
       if (!state.profile) return;
-      ui.openDeliverModal(state, item, function () {
-        return api.updateSolicitud(item.id, { status: "entregada" }).then(refreshAllData);
+      ui.openDeliverModal(state, item, function (extraPayload) {
+        var payload = Object.assign({ status: "entregada" }, extraPayload || {});
+        return api.updateSolicitud(item.id, payload).then(refreshAllData);
       });
     },
     moveStatus: function (item, nextStatus) {

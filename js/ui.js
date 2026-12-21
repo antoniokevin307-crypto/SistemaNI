@@ -1479,6 +1479,7 @@ window.SistemaNI.ui = (function () {
   function openSolicitudModal(state, tipo, existing, onSaved) {
     var modalRoot = document.getElementById("modal-root");
     var effectiveTipo = existing ? existing.tipo : tipo;
+    var isBacheo = effectiveTipo === "bacheo";
     var colonias = state.colonias || [];
     var estructura = state.estructura || [];
 
@@ -1487,20 +1488,24 @@ window.SistemaNI.ui = (function () {
     var hasUserPinned = Boolean(existing);
     var currentRadius = existing ? existing.radius_meters : (effectiveTipo === "comunidad" ? 350 : 120);
     var currentColonia = existing ? existing.colonia_canton : "";
-    var originType = existing ? (existing.origin_type || "estructura") : "unset";
+    var originType = isBacheo ? "estructura" : (existing ? (existing.origin_type || "estructura") : "unset");
     var gestorTipo = existing ? (existing.gestor_tipo || "estructura") : "unset";
     var gestorEstId = existing ? (existing.gestor_estructura_id || "") : "";
     var isVotingChoice = existing ? (existing.is_voting_center ? "si" : "no") : "unset";
     var saraChoice = existing && existing.sara_zelaya_verified ? (existing.sara_zelaya_present ? "si" : "no") : "unset";
-    var statusVal = existing ? existing.status : (effectiveTipo === "bacheo" ? "en_proceso" : "recibida");
+    var statusVal = existing ? existing.status : (isBacheo ? "en_proceso" : "recibida");
     var isPostponed = existing ? Boolean(existing.is_postponed) : false;
     var pii = (existing && existing.sensitive_payload) || {};
     var currentStep = 1;
-    var totalSteps = 5;
+    var stepOrigin = isBacheo ? 0 : 1;
+    var stepGestor = isBacheo ? 1 : 2;
+    var stepMap = isBacheo ? 2 : 3;
+    var stepMats = isBacheo ? 3 : 4;
+    var stepDates = isBacheo ? 4 : 5;
+    var totalSteps = isBacheo ? 4 : 5;
 
-    var stepNames = effectiveTipo === "bacheo"
+    var stepNames = isBacheo
       ? [
-          "Origen de la Intervención",
           "Coordinador / Cuadrilla",
           "Tramo de Bacheo y Mapa GIS",
           "Asfalto, Viviendas y Centro de Votación",
@@ -1532,15 +1537,19 @@ window.SistemaNI.ui = (function () {
       return 0;
     }
 
+    var visibleInvItems = isBacheo
+      ? invItems.filter(function (it) { return it.slug === "asfalto"; })
+      : invItems;
+
     var dynamicMaterialsHtml =
       '<div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">' +
       '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
-      '    <div class="field-label" style="margin:0;">Materiales y Existencias en Inventario</div>' +
-      '    <span style="font-size:10.5px;color:#64748b;font-weight:700;">Se descuenta al pasar a En Proceso</span>' +
+      '    <div class="field-label" style="margin:0;">' + (isBacheo ? "Bolsas de Asfalto (Aproximado inicial) *" : "Materiales y Existencias en Inventario") + "</div>" +
+      '    <span style="font-size:10.5px;color:#64748b;font-weight:700;">' + (isBacheo ? "Estimado · Se confirma y descuenta al finalizar" : "Se descuenta al pasar a En Proceso") + "</span>" +
       "  </div>" +
-      (invItems.length === 0
+      (visibleInvItems.length === 0
         ? '<p style="font-size:12px;color:#64748b;">No hay materiales configurados en Inventario.</p>'
-        : invItems
+        : visibleInvItems
             .map(function (it) {
               var qty = getExistingQty(it);
               var noStock = (it.stock_current || 0) <= 0;
@@ -1553,7 +1562,9 @@ window.SistemaNI.ui = (function () {
               );
             })
             .join("")) +
-      '  <input id="sol-otros" type="text" class="input-glass" placeholder="Detalle u otros recursos adicionales..." value="' + utils.escapeHtml(existing && existing.mat_otros ? existing.mat_otros : "") + '" />' +
+      (!isBacheo
+        ? '  <input id="sol-otros" type="text" class="input-glass" placeholder="Detalle u otros recursos adicionales..." value="' + utils.escapeHtml(existing && existing.mat_otros ? existing.mat_otros : "") + '" />'
+        : "") +
       "</div>";
 
     modalRoot.innerHTML =
@@ -1581,18 +1592,19 @@ window.SistemaNI.ui = (function () {
       '      <div id="wiz-step-label" class="wizard-step-label"></div>' +
       "    </div>" +
       '    <form id="sol-form" style="margin-top:10px;display:flex;flex-direction:column;gap:14px;">' +
-      // PASO 1: Tipo de Solicitud / Entrega
-      '      <div data-wiz-pane="1" class="sub-card" style="display:flex;flex-direction:column;gap:12px;">' +
-      '        <div class="field-label">1. Selecciona el Origen de la Solicitud / Entrega *</div>' +
-      '        <p style="font-size:12px;color:#64748b;margin-top:-6px;">Indica si esta gestión proviene de Estructura o del Consejo.</p>' +
-      '        <div class="grid-2">' +
-      '          <button type="button" id="orig-est" class="btn ' + (originType === "estructura" ? "btn-primary" : "btn-soft") + '" style="padding:16px;">Estructura</button>' +
-      '          <button type="button" id="orig-con" class="btn ' + (originType === "consejo" ? "btn-primary" : "btn-soft") + '" style="padding:16px;">Consejo</button>' +
-      "        </div>" +
-      "      </div>" +
-      // PASO 2: Quién gestionó la solicitud
-      '      <div data-wiz-pane="2" class="sub-card hidden" style="display:flex;flex-direction:column;gap:12px;">' +
-      '        <div class="field-label">2. ' + (effectiveTipo === "bacheo" ? "¿Quién coordina / ejecuta este bacheo?" : "¿Quién gestionó la solicitud?") + " *</div>" +
+      (!isBacheo
+        ? '      <div data-wiz-pane="' + stepOrigin + '" class="sub-card" style="display:flex;flex-direction:column;gap:12px;">' +
+          '        <div class="field-label">1. Selecciona el Origen de la Solicitud / Entrega *</div>' +
+          '        <p style="font-size:12px;color:#64748b;margin-top:-6px;">Indica si esta gestión proviene de Estructura o del Consejo.</p>' +
+          '        <div class="grid-2">' +
+          '          <button type="button" id="orig-est" class="btn ' + (originType === "estructura" ? "btn-primary" : "btn-soft") + '" style="padding:16px;">Estructura</button>' +
+          '          <button type="button" id="orig-con" class="btn ' + (originType === "consejo" ? "btn-primary" : "btn-soft") + '" style="padding:16px;">Consejo</button>' +
+          "        </div>" +
+          "      </div>"
+        : "") +
+      // PASO Gestor / Coordinador
+      '      <div data-wiz-pane="' + stepGestor + '" class="sub-card ' + (isBacheo ? "" : "hidden") + '" style="display:flex;flex-direction:column;gap:12px;">' +
+      '        <div class="field-label">' + stepGestor + ". " + (isBacheo ? "¿Quién coordina / ejecuta este bacheo?" : "¿Quién gestionó la solicitud?") + " *</div>" +
       '        <div class="grid-2">' +
       '          <button type="button" id="gest-est-btn" class="btn ' + (gestorTipo === "estructura" ? "btn-primary" : "btn-soft") + '">Miembro de Estructura</button>' +
       '          <button type="button" id="gest-ext-btn" class="btn ' + (gestorTipo === "externo" ? "btn-primary" : "btn-soft") + '">Miembro Externo</button>' +
@@ -1613,8 +1625,8 @@ window.SistemaNI.ui = (function () {
       '          <input id="gest-ext-phone" type="text" class="input-glass" placeholder="Número de contacto *" value="' + utils.escapeHtml(pii.gestor_contacto || "") + '" />' +
       "        </div>" +
       "      </div>" +
-      // PASO 3: Ubicación (Colonia/Barrio/Cantón) + Mapa GIS
-      '      <div data-wiz-pane="3" class="hidden" style="display:flex;flex-direction:column;gap:12px;">' +
+      // PASO Mapa GIS
+      '      <div data-wiz-pane="' + stepMap + '" class="hidden" style="display:flex;flex-direction:column;gap:12px;">' +
       '        <div id="sol-risk-alerts" style="display:flex;flex-direction:column;gap:8px;"></div>' +
       (effectiveTipo === "comunidad"
         ? '<div><label class="field-label">Nombre de la Comunidad / Proyecto *</label><input id="sol-title" type="text" class="input-glass" value="' + utils.escapeHtml(existing ? existing.title : "") + '" placeholder="Ej. ADESCO Cantón Cerro Verde" /></div>'
@@ -1622,7 +1634,7 @@ window.SistemaNI.ui = (function () {
           ? '<div><label class="field-label">Tramo / Calle / Punto de Bacheo *</label><input id="sol-title" type="text" class="input-glass" value="' + utils.escapeHtml(existing ? existing.title : "") + '" placeholder="Ej. Calle Principal entrada a Barrio El Centro" /></div>'
           : "") +
       '        <div class="combo-wrap">' +
-      '          <label class="field-label">3. Colonia, Barrio, Cantón o Caserío (Buscador o manual) *</label>' +
+      '          <label class="field-label">' + stepMap + ". Colonia, Barrio, Cantón o Caserío (Buscador o manual) *</label>" +
       '          <input id="sol-colonia" type="text" autocomplete="off" class="input-glass" placeholder="Busca barrio, colonia o cantón (o escribe uno nuevo)..." value="' + utils.escapeHtml(currentColonia) + '" />' +
       '          <div id="sol-colonia-list" class="combo-list hidden"></div>' +
       "        </div>" +
@@ -1639,8 +1651,8 @@ window.SistemaNI.ui = (function () {
       '          <input id="sol-radius" type="range" min="50" max="2000" step="25" value="' + currentRadius + '" style="width:100%;" />' +
       "        </div>" +
       "      </div>" +
-      // PASO 4: Materiales, Alcance / Conteo y Datos del Beneficiario
-      '      <div data-wiz-pane="4" class="hidden" style="display:flex;flex-direction:column;gap:12px;">' +
+      // PASO Materiales y Alcance
+      '      <div data-wiz-pane="' + stepMats + '" class="hidden" style="display:flex;flex-direction:column;gap:12px;">' +
       dynamicMaterialsHtml +
       (effectiveTipo === "comunidad"
         ? '<div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
@@ -1691,10 +1703,10 @@ window.SistemaNI.ui = (function () {
           '          <textarea id="pii-notes" rows="2" class="input-glass" placeholder="Ej. Bacheo continuo hacia la salida norte, tramos dañados...">' + utils.escapeHtml(pii.notes || "") + "</textarea>" +
           "        </div>") +
       "      </div>" +
-      // PASO 5: Programación / Estado y Evidencia
-      '      <div data-wiz-pane="5" class="hidden" style="display:flex;flex-direction:column;gap:12px;">' +
+      // PASO Programación / Estado y Evidencia
+      '      <div data-wiz-pane="' + stepDates + '" class="hidden" style="display:flex;flex-direction:column;gap:12px;">' +
       '        <div class="sub-card" style="display:flex;flex-direction:column;gap:10px;">' +
-      '          <div class="field-label">5. ' + (effectiveTipo === "bacheo" ? "Fecha Programada de Bacheo y Evidencia Inicial" : "Estado del Acta y Fechas") + "</div>" +
+      '          <div class="field-label">' + stepDates + ". " + (isBacheo ? "Fecha Programada de Bacheo y Evidencia Inicial" : "Estado del Acta y Fechas") + "</div>" +
       (existing
         ? '        <div class="' + (effectiveTipo === "bacheo" ? "grid-2" : "grid-3") + '">' +
           (effectiveTipo === "bacheo" ? ["en_proceso", "entregada"] : ["recibida", "en_proceso", "entregada"])
@@ -1820,21 +1832,21 @@ window.SistemaNI.ui = (function () {
 
     function validateStep(step) {
       clearStepErr();
-      if (step === 1) {
+      if (!isBacheo && step === stepOrigin) {
         if (originType === "unset") {
           showStepErr("Selecciona si la solicitud es de Estructura o de Consejo.");
           return false;
         }
       }
-      if (step === 2) {
+      if (step === stepGestor) {
         if (gestorTipo === "unset") {
-          showStepErr("Selecciona si gestionó un Miembro de Estructura o un Miembro Externo.");
+          showStepErr("Selecciona si " + (isBacheo ? "coordina" : "gestionó") + " un Miembro de Estructura o un Miembro Externo.");
           return false;
         }
         var g = resolveGestorInfo();
         if (gestorTipo === "estructura") {
           if (!g.gNombre) {
-            showStepErr("Selecciona o escribe el nombre del miembro de Estructura que gestionó.");
+            showStepErr("Selecciona o escribe el nombre del miembro de Estructura.");
             return false;
           }
         } else {
@@ -1844,9 +1856,9 @@ window.SistemaNI.ui = (function () {
           }
         }
       }
-      if (step === 3) {
-        if ((effectiveTipo === "comunidad" || effectiveTipo === "bacheo") && !document.getElementById("sol-title").value.trim()) {
-          showStepErr(effectiveTipo === "bacheo" ? "Ingresa el tramo, calle o punto del bacheo." : "Ingresa el nombre de la Comunidad / Proyecto.");
+      if (step === stepMap) {
+        if ((effectiveTipo === "comunidad" || isBacheo) && !document.getElementById("sol-title").value.trim()) {
+          showStepErr(isBacheo ? "Ingresa el tramo, calle o punto del bacheo." : "Ingresa el nombre de la Comunidad / Proyecto.");
           return false;
         }
         if (!document.getElementById("sol-colonia").value.trim()) {
@@ -1854,7 +1866,7 @@ window.SistemaNI.ui = (function () {
           return false;
         }
       }
-      if (step === 4) {
+      if (step === stepMats) {
         if (effectiveTipo === "comunidad") {
           var hVal = document.getElementById("sol-hogares").value.trim();
           var pVal = document.getElementById("sol-pers-hogar").value.trim();
@@ -1870,7 +1882,12 @@ window.SistemaNI.ui = (function () {
             showStepErr("Especifica cuál Centro de Votación se beneficia.");
             return false;
           }
-        } else if (effectiveTipo === "bacheo") {
+        } else if (isBacheo) {
+          var asfInp = modalRoot.querySelector('[data-mat-slug="asfalto"]');
+          if (asfInp && asfInp.value.trim() === "") {
+            showStepErr("Ingresa la cantidad aproximada de bolsas de asfalto a utilizar.");
+            return false;
+          }
           var bhVal = document.getElementById("sol-hogares").value.trim();
           if (bhVal === "") {
             showStepErr("Ingresa cuántas viviendas beneficia este bacheo (puedes indicar 0 si no aplica).");
@@ -1891,7 +1908,7 @@ window.SistemaNI.ui = (function () {
             return false;
           }
         }
-        if (effectiveTipo !== "bacheo" && !document.getElementById("pii-name").value.trim()) {
+        if (!isBacheo && !document.getElementById("pii-name").value.trim()) {
           showStepErr("Ingresa el nombre del beneficiario / solicitante.");
           return false;
         }
@@ -1920,10 +1937,10 @@ window.SistemaNI.ui = (function () {
       document.getElementById("wiz-next").classList.toggle("hidden", currentStep === totalSteps);
       document.getElementById("sol-save-btn").classList.toggle("hidden", currentStep !== totalSteps);
 
-      if (currentStep === 3) {
+      if (currentStep === stepMap) {
         gis.invalidatePicker();
       }
-      if (currentStep === 5) {
+      if (currentStep === stepDates) {
         refreshStep5Visibility();
       }
 
@@ -1962,17 +1979,21 @@ window.SistemaNI.ui = (function () {
       utils.bindCleanNumeric(el);
     });
 
-    // Origin Estructura vs Consejo
-    document.getElementById("orig-est").addEventListener("click", function () {
-      originType = "estructura";
-      document.getElementById("orig-est").className = "btn btn-primary";
-      document.getElementById("orig-con").className = "btn btn-soft";
-    });
-    document.getElementById("orig-con").addEventListener("click", function () {
-      originType = "consejo";
-      document.getElementById("orig-est").className = "btn btn-soft";
-      document.getElementById("orig-con").className = "btn btn-primary";
-    });
+    // Origin Estructura vs Consejo (no aplica para Bacheo)
+    var origEstBtn = document.getElementById("orig-est");
+    var origConBtn = document.getElementById("orig-con");
+    if (origEstBtn && origConBtn) {
+      origEstBtn.addEventListener("click", function () {
+        originType = "estructura";
+        origEstBtn.className = "btn btn-primary";
+        origConBtn.className = "btn btn-soft";
+      });
+      origConBtn.addEventListener("click", function () {
+        originType = "consejo";
+        origEstBtn.className = "btn btn-soft";
+        origConBtn.className = "btn btn-primary";
+      });
+    }
 
     // Gestor Estructura vs Miembro Externo
     document.getElementById("gest-est-btn").addEventListener("click", function () {
@@ -2246,7 +2267,11 @@ window.SistemaNI.ui = (function () {
       e.preventDefault();
       clearStepErr();
 
-      if (!validateStep(1) || !validateStep(2) || !validateStep(3) || !validateStep(4)) return;
+      var stepCheckOk = true;
+      for (var stIdx = 1; stIdx < totalSteps; stIdx++) {
+        if (!validateStep(stIdx)) { stepCheckOk = false; break; }
+      }
+      if (!stepCheckOk) return;
 
       var g = resolveGestorInfo();
       var gNombre = g.gNombre;
@@ -2321,7 +2346,7 @@ window.SistemaNI.ui = (function () {
         mat_laminas: matLam,
         mat_luminarias: matLum,
         mat_asfalto: matAsf,
-        mat_otros: document.getElementById("sol-otros").value.trim(),
+        mat_otros: (document.getElementById("sol-otros") ? document.getElementById("sol-otros").value.trim() : ""),
         is_voting_center: isVotingBool,
         voting_center_name: vcFinal,
         households_count: (effectiveTipo === "comunidad" || effectiveTipo === "bacheo") ? Math.max(0, Number(document.getElementById("sol-hogares").value) || 0) : 0,
@@ -2533,6 +2558,13 @@ window.SistemaNI.ui = (function () {
     var modalRoot = document.getElementById("modal-root");
     var isBacheo = solicitud.tipo === "bacheo";
     var confirmLabel = isBacheo ? "✓ Confirmar y Finalizar Bacheo" : "✓ Confirmar y Marcar Entregada";
+    var asfaltoItem = (state.inventoryItems || []).find(function (it) { return it.slug === "asfalto"; });
+    var estAsfalto = Number(solicitud.mat_asfalto) || 0;
+    if (!estAsfalto && Array.isArray(solicitud.materials_json)) {
+      var foundAsf = solicitud.materials_json.find(function (m) { return m && m.slug === "asfalto"; });
+      if (foundAsf) estAsfalto = Number(foundAsf.quantity) || 0;
+    }
+
     modalRoot.innerHTML =
       '<div class="modal-backdrop">' +
       '  <div class="glass-strong modal-box" style="max-width:660px;">' +
@@ -2546,7 +2578,14 @@ window.SistemaNI.ui = (function () {
       "      </div>" +
       '      <button type="button" id="dlv-close" class="btn btn-soft" style="padding:6px 10px;">✕</button>' +
       "    </div>" +
-      '    <div class="sub-card" style="margin-top:16px;display:flex;flex-direction:column;gap:10px;">' +
+      (isBacheo
+        ? '    <div class="sub-card" style="margin-top:16px;display:flex;flex-direction:column;gap:8px;">' +
+          '      <div class="field-label">🛢️ Validación Final de Bolsas de Asfalto Utilizadas *</div>' +
+          '      <p style="font-size:11.5px;color:#475569;font-weight:600;">Estimado inicial: <strong>' + estAsfalto + " bolsas</strong> · Stock actual en Inventario: <strong>" + (asfaltoItem ? asfaltoItem.stock_current : 0) + " bolsas</strong>. Ingresa el total final utilizado (reemplaza el estimado para restarlo del inventario).</p>" +
+          '      <input id="dlv-asfalto-real" type="text" inputmode="numeric" class="input-glass" placeholder="Cantidad final real utilizada..." value="' + (estAsfalto > 0 ? String(estAsfalto) : "") + '" />' +
+          "    </div>"
+        : "") +
+      '    <div class="sub-card" style="margin-top:14px;display:flex;flex-direction:column;gap:10px;">' +
       '      <div class="field-label">📷 ' + (isBacheo ? "Fotos del Bacheo (Antes y Después de una sola vez — WebP)" : "Anexos Fotográficos de la Entrega (Antes / Después — WebP Optimizado)") + "</div>" +
       '      <div class="grid-2">' +
       '        <label class="btn btn-soft" style="border:1px dashed #06b6d4;cursor:pointer;">📷 Subir Foto Antes<input id="dlv-up-antes" type="file" accept="image/*" class="hidden" /></label>' +
@@ -2563,6 +2602,9 @@ window.SistemaNI.ui = (function () {
       "  </div>" +
       "</div>";
 
+    var asfRealEl = document.getElementById("dlv-asfalto-real");
+    if (asfRealEl) utils.bindCleanNumeric(asfRealEl);
+
     function close() { modalRoot.innerHTML = ""; }
     document.getElementById("dlv-close").addEventListener("click", close);
     document.getElementById("dlv-cancel").addEventListener("click", close);
@@ -2578,13 +2620,26 @@ window.SistemaNI.ui = (function () {
     });
 
     document.getElementById("dlv-confirm").addEventListener("click", function () {
+      var er = document.getElementById("dlv-err");
+      er.classList.add("hidden");
+      var extraPayload = {};
+      if (isBacheo) {
+        var rawAsf = asfRealEl ? asfRealEl.value.trim() : "";
+        if (rawAsf === "") {
+          er.textContent = "Confirma cuántas bolsas de asfalto se utilizaron finalmente en este bacheo.";
+          er.classList.remove("hidden");
+          return;
+        }
+        var realQty = Math.max(0, Number(rawAsf) || 0);
+        extraPayload.mat_asfalto = realQty;
+        extraPayload.materials = asfaltoItem && realQty > 0 ? [{ item_id: asfaltoItem.id, quantity: realQty }] : [];
+      }
       var btn = document.getElementById("dlv-confirm");
       btn.disabled = true;
       btn.textContent = "Finalizando entrega...";
-      onConfirmed()
+      onConfirmed(extraPayload)
         .then(close)
         .catch(function (err) {
-          var er = document.getElementById("dlv-err");
           er.textContent = err.message;
           er.classList.remove("hidden");
           btn.disabled = false;
