@@ -653,38 +653,82 @@ window.SistemaNI.ui = (function () {
     var events = state.calOnlySara
       ? activeEvents.filter(function (e) { return e.sara_zelaya_present; })
       : activeEvents;
-    var allEventsForIcs = state.calOnlySara
-      ? state.calendarEvents.filter(function (e) { return e.sara_zelaya_present; })
-      : state.calendarEvents;
 
+    var platform = utils.detectDevicePlatform();
     var feedHost = cfg.SUPABASE_URL.replace(/^https?:\/\//, "");
-    var liveFeedHttps = cfg.SUPABASE_URL + "/rest/v1/rpc/calendar_feed_ics?apikey=" + encodeURIComponent(cfg.SUPABASE_KEY);
-    var liveFeedWebcal = "webcal://" + feedHost + "/rest/v1/rpc/calendar_feed_ics?apikey=" + encodeURIComponent(cfg.SUPABASE_KEY);
+    var feedPath = "/functions/v1/calendar-feed/agenda-ni.ics";
+    var liveFeedHttps = cfg.SUPABASE_URL + feedPath;
+    var liveFeedWebcal = "webcal://" + feedHost + feedPath;
+    var googleCidUrl = "https://calendar.google.com/calendar/r?cid=" + encodeURIComponent(liveFeedHttps);
 
     var store = window.SistemaNI.safeStorage;
-    var iphoneConnected = store.getItem("sni_cal_iphone_connected") === "1";
+    var iosConnected = store.getItem("sni_cal_iphone_connected") === "1";
     var androidConnected = store.getItem("sni_cal_android_connected") === "1";
+    var pcLocalConnected = store.getItem("sni_cal_pc_local_connected") === "1";
+    var pcGcalConnected = store.getItem("sni_cal_pc_gcal_connected") === "1";
     var feedCopied = store.getItem("sni_cal_feed_copied") === "1";
-    var notifSupported = typeof Notification !== "undefined";
-    var alertsActive = (notifSupported && Notification.permission === "granted") || store.getItem("sni_live_alerts_on") === "1";
+
+    var headerTitle = "Calendario de Entregas";
+    var headerSub = "Conexión directa con tu calendario local y alarma automática 5 horas antes";
+    var connectControlsHtml = "";
+    var infoBannerHtml = "";
+
+    if (platform.os === "ios") {
+      headerTitle = "Calendario de Entregas · iPhone";
+      headerSub = "Conexión directa a Apple Calendar con alarma automática 5 horas antes";
+      connectControlsHtml =
+        '      <button id="btn-cal-sara" type="button" class="btn ' + (state.calOnlySara ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Solo Sara Zelaya</button>' +
+        '      <a id="btn-connect-ios" href="' + liveFeedWebcal + '" class="btn ' + (iosConnected ? "btn-connected" : "btn-cyan") + '">' + (iosConnected ? "✓ Conectado al Calendario" : "📲 Conectar Calendario") + "</a>";
+      infoBannerHtml =
+        '  <div class="alert alert-info" style="margin-top:14px;">' +
+        '    <div>📱 <strong>iPhone / iPad detectado:</strong> Toca <strong>Conectar Calendario</strong> para suscribir tu app Calendario de Apple directamente. Cada entrega nueva, cambio o cancelación se sincronizará sola con <strong>alarma 5 horas antes</strong>.</div>' +
+        '    <div style="margin-top:8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">' +
+        '      <button id="btn-copy-feed-fallback" type="button" class="btn btn-soft" style="padding:5px 10px;font-size:11.5px;">🔗 Si abriste desde WhatsApp/Instagram y no abrió, copiar enlace</button>' +
+        '      <span id="copy-feed-ok" class="hidden" style="color:#065f46;font-weight:800;font-size:12px;">¡Enlace copiado! Pégalo en Ajustes → Calendario → Cuentas → Añadir cuenta → Otra → Añadir calendario suscrito.</span>' +
+        "    </div>" +
+        "  </div>";
+    } else if (platform.os === "android") {
+      headerTitle = "Calendario de Entregas · Android";
+      headerSub = "Conexión directa a tu calendario con alarma 5 horas antes";
+      connectControlsHtml =
+        '      <button id="btn-cal-sara" type="button" class="btn ' + (state.calOnlySara ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Solo Sara Zelaya</button>' +
+        '      <button id="btn-connect-android" type="button" class="btn ' + (androidConnected ? "btn-connected" : "btn-sky") + '">' + (androidConnected ? "✓ Conectado al Calendario" : "📅 Conectar Calendario") + "</button>";
+      infoBannerHtml =
+        '  <div class="alert alert-info" style="margin-top:14px;">' +
+        '    <div>🤖 <strong>Android detectado:</strong> Toca <strong>Conectar Calendario</strong> para copiar el enlace vivo de suscripción y abrir Google Calendar directamente.</div>' +
+        '    <div id="android-guide-box" class="' + (androidConnected ? "" : "hidden") + '" style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.72);border:1px solid rgba(14,165,233,0.28);font-size:12px;color:#0f172a;">' +
+        '      <div id="copy-feed-ok" style="color:#065f46;font-weight:800;margin-bottom:6px;">✓ Enlace de suscripción copiado al portapapeles.</div>' +
+        '      <div style="line-height:1.5;">1. Si Google Calendar no muestra el botón <strong>Añadir</strong> automáticamente, abre el menú <strong>⋮</strong> en Chrome y activa <strong>Sitio para computadora</strong>, ve a <strong>Otros calendarios (+) → Desde URL</strong> y pega el enlace.<br>2. Si usas un calendario local en Android (Outlook / Samsung / ICSx⁵), puedes probar <a href="' + liveFeedWebcal + '" style="color:#0369a1;font-weight:800;text-decoration:underline;">abrir protocolo local aquí</a> o <button id="btn-copy-feed-fallback" type="button" style="color:#0369a1;font-weight:800;text-decoration:underline;background:none;border:none;padding:0;cursor:pointer;">copiar el enlace manualmente</button>.</div>' +
+        "    </div>" +
+        "  </div>";
+    } else {
+      var isMac = platform.pcKind === "mac";
+      headerTitle = "Calendario de Entregas · PC (" + platform.label + ")";
+      headerSub = "Conecta la agenda en tiempo real en tu computadora con alarma 5 horas antes";
+      connectControlsHtml =
+        '      <button id="btn-cal-sara" type="button" class="btn ' + (state.calOnlySara ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Solo Sara Zelaya</button>' +
+        (isMac
+          ? '      <a id="btn-connect-pc-local" href="' + liveFeedWebcal + '" class="btn ' + (pcLocalConnected ? "btn-connected" : "btn-cyan") + '">' + (pcLocalConnected ? "✓ Conectado a Apple Calendar" : "💻 Conectar en Apple Calendar") + "</a>" +
+            '      <a id="btn-connect-pc-gcal" href="' + googleCidUrl + '" target="_blank" rel="noreferrer" class="btn ' + (pcGcalConnected ? "btn-connected" : "btn-sky") + '">' + (pcGcalConnected ? "✓ Conectado a Google Calendar" : "📅 Conectar en Google Calendar") + "</a>"
+          : '      <a id="btn-connect-pc-gcal" href="' + googleCidUrl + '" target="_blank" rel="noreferrer" class="btn ' + (pcGcalConnected ? "btn-connected" : "btn-sky") + '">' + (pcGcalConnected ? "✓ Conectado a Google Calendar" : "📅 Conectar con Google Calendar") + "</a>" +
+            '      <a id="btn-connect-pc-local" href="' + liveFeedWebcal + '" class="btn ' + (pcLocalConnected ? "btn-connected" : "btn-cyan") + '">' + (pcLocalConnected ? "✓ Conectado en App Local" : "💻 Conectar en Outlook / App Local") + "</a>") +
+        '      <button id="btn-copy-feed" type="button" class="btn ' + (feedCopied ? "btn-connected" : "btn-soft") + '">' + (feedCopied ? "✓ URL Copiada" : "🔗 Copiar URL") + "</button>";
+      infoBannerHtml =
+        '  <div class="alert alert-info" style="margin-top:14px;">💻 <strong>PC (' + utils.escapeHtml(platform.label) + ') detectada:</strong> Puedes conectar la agenda en 1 clic con <strong>Google Calendar</strong>, vincularla directamente en tu aplicación local (<strong>' + (isMac ? "Apple Calendar" : "Outlook / Calendario") + '</strong> vía <code>webcal://</code>) o copiar la URL oficial para cualquier cliente de escritorio. <span id="copy-feed-ok" class="hidden" style="color:#065f46;font-weight:800;margin-left:6px;">¡URL copiada al portapapeles!</span></div>';
+    }
 
     container.innerHTML =
       '<div class="glass panel">' +
       '  <div class="section-header">' +
       "    <div>" +
-      '      <h1 style="font-size:22px;font-weight:800;">Calendario de Entregas (iPhone / Android)</h1>' +
-      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">Alertas instantáneas en pantalla, suscripción automática iPhone/Android y alarma 5 horas antes</p>' +
+      '      <h1 style="font-size:22px;font-weight:800;">' + headerTitle + "</h1>" +
+      '      <p style="font-size:12px;color:#64748b;font-weight:600;margin-top:3px;">' + headerSub + "</p>" +
       "    </div>" +
       '    <div style="display:flex;flex-wrap:wrap;gap:8px;">' +
-      '      <button id="btn-enable-notif" type="button" class="btn ' + (alertsActive ? "btn-connected" : "btn-amber-soft") + '">' + (alertsActive ? "✓ Alertas en Vivo Activas" : "🔔 Activar Alertas en Vivo") + "</button>" +
-      '      <button id="btn-cal-sara" type="button" class="btn ' + (state.calOnlySara ? "btn-emerald" : "btn-soft") + '"><span class="sara-dot"></span>Solo Sara Zelaya</button>' +
-      '      <a id="btn-sub-iphone" href="' + liveFeedWebcal + '" class="btn ' + (iphoneConnected ? "btn-connected" : "btn-cyan") + '">' + (iphoneConnected ? "✓ Conectado a iPhone" : "📲 Conectar en iPhone") + "</a>" +
-      '      <button id="btn-sub-android" type="button" class="btn ' + (androidConnected ? "btn-connected" : "btn-sky") + '">' + (androidConnected ? "✓ Conectado a Android" : "🤖 Conectar en Android") + "</button>" +
-      '      <button id="btn-copy-feed" type="button" class="btn ' + (feedCopied ? "btn-connected" : "btn-soft") + '">' + (feedCopied ? "✓ Enlace Copiado" : "🔗 Copiar Enlace Vivo") + "</button>" +
-      '      <button id="btn-export-all-ics" type="button" class="btn btn-primary" ' + (allEventsForIcs.length === 0 ? "disabled" : "") + ">⬇ Descargar .ics</button>" +
+      connectControlsHtml +
       "    </div>" +
       "  </div>" +
-      '  <div class="alert alert-info" style="margin-top:14px;">📱 <strong>Sincronización en tiempo real:</strong> Con esta app abierta en iPhone o Android recibirás un aviso al instante cada vez que se programe, posponga o cancele una entrega. Para tu calendario nativo del teléfono, usa <strong>Conectar en iPhone</strong> (suscripción <code>webcal://</code>) o <strong>Conectar en Android</strong> (suscripción por URL en Google Calendar), manteniendo siempre la <strong>alarma 5 horas antes</strong>. <span id="copy-feed-ok" class="hidden" style="color:#065f46;font-weight:800;margin-left:6px;">¡Enlace copiado al portapapeles!</span></div>' +
+      infoBannerHtml +
       '  <div style="display:flex;flex-direction:column;gap:12px;margin-top:16px;">' +
       (events.length === 0
         ? '<div class="sub-card" style="text-align:center;padding:34px;color:#64748b;font-weight:700;">No hay entregas activas programadas aún.</div>'
@@ -707,11 +751,11 @@ window.SistemaNI.ui = (function () {
                 '    <p style="font-size:12px;color:#64748b;margin-top:2px;">📍 ' + utils.escapeHtml(ev.location_text) + "</p>" +
                 '    <pre style="white-space:pre-wrap;font-family:inherit;font-size:11.5px;background:rgba(255,255,255,0.75);padding:10px;border-radius:12px;margin-top:8px;color:#334155;">' + utils.escapeHtml(ev.description) + "</pre>" +
                 "  </div>" +
-                '  <div style="display:flex;flex-direction:column;gap:8px;min-width:215px;">' +
-                '    <a href="' + utils.buildGoogleCalendarUrl(ev) + '" target="_blank" rel="noreferrer" data-gcal-id="' + ev.id + '" class="btn ' + (evConnected ? "btn-connected" : "btn-sky") + '">' + (evConnected ? "✓ Conectado a Google Calendar" : "Agregar a Google Calendar ↗") + "</a>" +
-                '    <button type="button" data-ics-id="' + ev.id + '" class="btn ' + (evConnected ? "btn-connected" : "btn-primary") + '">' + (evConnected ? "✓ Conectado a iPhone / Móvil" : "Agregar a iPhone / Móvil (.ics)") + "</button>" +
-                (canEdit ? '<button type="button" data-confirm-sync="' + ev.id + '" class="btn ' + (evConnected ? "btn-connected" : "btn-emerald-soft") + '">' + (evConnected ? "✓ Sincronizado" : "✓ Confirmar Sincronizado") + "</button>" : "") +
-                "  </div>" +
+                (canEdit
+                  ? '  <div style="display:flex;flex-direction:column;gap:8px;min-width:205px;">' +
+                    '    <button type="button" data-confirm-sync="' + ev.id + '" class="btn ' + (evConnected ? "btn-connected" : "btn-emerald-soft") + '">' + (evConnected ? "✓ Sincronizado" : "✓ Confirmar Sincronizado") + "</button>" +
+                    "  </div>"
+                  : "") +
                 "</div>"
               );
             })
@@ -719,71 +763,77 @@ window.SistemaNI.ui = (function () {
       "  </div>" +
       "</div>";
 
-    var notifBtn = document.getElementById("btn-enable-notif");
-    if (notifBtn) {
-      notifBtn.addEventListener("click", function () {
-        store.setItem("sni_live_alerts_on", "1");
-        if (notifSupported && typeof Notification.requestPermission === "function") {
-          Notification.requestPermission().then(function () { handlers.rerender(); }).catch(function () { handlers.rerender(); });
-        } else {
-          handlers.rerender();
-        }
+    document.getElementById("btn-cal-sara").addEventListener("click", handlers.toggleCalSara);
+
+    var iosBtn = document.getElementById("btn-connect-ios");
+    if (iosBtn) {
+      iosBtn.addEventListener("click", function () {
+        store.setItem("sni_cal_iphone_connected", "1");
+        setTimeout(function () { handlers.rerender(); }, 200);
       });
     }
-    document.getElementById("btn-cal-sara").addEventListener("click", handlers.toggleCalSara);
-    document.getElementById("btn-sub-iphone").addEventListener("click", function () {
-      store.setItem("sni_cal_iphone_connected", "1");
-      setTimeout(function () { handlers.rerender(); }, 150);
-    });
-    document.getElementById("btn-sub-android").addEventListener("click", function () {
-      store.setItem("sni_cal_android_connected", "1");
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(liveFeedHttps).catch(function () {});
-      }
-      window.open("https://calendar.google.com/calendar/r/settings/addbyurl", "_blank", "noopener");
-      var ok = document.getElementById("copy-feed-ok");
-      if (ok) {
-        ok.textContent = "¡Enlace copiado! Pégalo en 'Desde URL' en Google Calendar para recibir las entregas en Android.";
-        ok.classList.remove("hidden");
-      }
-      setTimeout(function () { handlers.rerender(); }, 250);
-    });
-    document.getElementById("btn-copy-feed").addEventListener("click", function () {
-      store.setItem("sni_cal_feed_copied", "1");
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(liveFeedHttps).then(function () {
-          handlers.rerender();
-          var ok = document.getElementById("copy-feed-ok");
-          if (ok) ok.classList.remove("hidden");
-        });
-      } else {
-        window.prompt("Copia este enlace de calendario:", liveFeedHttps);
-        handlers.rerender();
-      }
-    });
-    document.getElementById("btn-export-all-ics").addEventListener("click", function () {
-      utils.downloadIcs(allEventsForIcs, "agenda-santiago-de-maria.ics");
-    });
 
-    container.querySelectorAll("[data-gcal-id]").forEach(function (el) {
-      el.addEventListener("click", function () {
-        var evId = el.getAttribute("data-gcal-id");
-        store.setItem("sni_cal_ev_" + evId, "1");
-        if (canEdit) api.updateCalendarSyncStatus(evId, "sincronizado").then(handlers.refresh);
-        else setTimeout(function () { handlers.rerender(); }, 120);
+    var androidBtn = document.getElementById("btn-connect-android");
+    if (androidBtn) {
+      androidBtn.addEventListener("click", function () {
+        store.setItem("sni_cal_android_connected", "1");
+        utils.copyToClipboard(liveFeedHttps).catch(function () {});
+        window.open(googleCidUrl, "_blank", "noopener");
+        var guide = document.getElementById("android-guide-box");
+        if (guide) guide.classList.remove("hidden");
+        setTimeout(function () { handlers.rerender(); }, 250);
       });
-    });
-    container.querySelectorAll("[data-ics-id]").forEach(function (el) {
-      el.addEventListener("click", function () {
-        var evId = el.getAttribute("data-ics-id");
-        var ev = state.calendarEvents.find(function (x) { return x.id === evId; });
-        if (!ev) return;
-        store.setItem("sni_cal_ev_" + evId, "1");
-        utils.downloadIcs([ev], "entrega-" + ev.id.slice(0, 8) + ".ics");
-        if (canEdit) api.updateCalendarSyncStatus(ev.id, "sincronizado").then(handlers.refresh);
-        else handlers.rerender();
+    }
+
+    var pcLocalBtn = document.getElementById("btn-connect-pc-local");
+    if (pcLocalBtn) {
+      pcLocalBtn.addEventListener("click", function () {
+        store.setItem("sni_cal_pc_local_connected", "1");
+        setTimeout(function () { handlers.rerender(); }, 200);
       });
-    });
+    }
+
+    var pcGcalBtn = document.getElementById("btn-connect-pc-gcal");
+    if (pcGcalBtn) {
+      pcGcalBtn.addEventListener("click", function () {
+        store.setItem("sni_cal_pc_gcal_connected", "1");
+        setTimeout(function () { handlers.rerender(); }, 200);
+      });
+    }
+
+    var copyFeedBtn = document.getElementById("btn-copy-feed");
+    if (copyFeedBtn) {
+      copyFeedBtn.addEventListener("click", function () {
+        store.setItem("sni_cal_feed_copied", "1");
+        utils
+          .copyToClipboard(liveFeedHttps)
+          .then(function () {
+            handlers.rerender();
+            var ok = document.getElementById("copy-feed-ok");
+            if (ok) ok.classList.remove("hidden");
+          })
+          .catch(function () {
+            window.prompt("Copia este enlace de calendario:", liveFeedHttps);
+            handlers.rerender();
+          });
+      });
+    }
+
+    var copyFallbackBtn = document.getElementById("btn-copy-feed-fallback");
+    if (copyFallbackBtn) {
+      copyFallbackBtn.addEventListener("click", function () {
+        utils
+          .copyToClipboard(liveFeedHttps)
+          .then(function () {
+            var ok = document.getElementById("copy-feed-ok");
+            if (ok) ok.classList.remove("hidden");
+          })
+          .catch(function () {
+            window.prompt("Copia este enlace de calendario:", liveFeedHttps);
+          });
+      });
+    }
+
     container.querySelectorAll("[data-confirm-sync]").forEach(function (el) {
       el.addEventListener("click", function () {
         var evId = el.getAttribute("data-confirm-sync");

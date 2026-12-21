@@ -275,6 +275,61 @@ window.SistemaNI.utils = (function () {
     };
   }
 
+  function detectDevicePlatform() {
+    var ua = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : "";
+    var uaDataPlat = (typeof navigator !== "undefined" && navigator.userAgentData && navigator.userAgentData.platform) ? navigator.userAgentData.platform : "";
+    var navPlat = (typeof navigator !== "undefined" && navigator.platform) ? navigator.platform : "";
+    var plat = uaDataPlat || navPlat || "";
+    var maxTouch = (typeof navigator !== "undefined" && typeof navigator.maxTouchPoints === "number") ? navigator.maxTouchPoints : 0;
+
+    var isIos =
+      /iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua) ||
+      (/Mac/i.test(plat + " " + ua) && maxTouch > 1);
+    var isAndroid = !isIos && (/Android/i.test(ua) || /^Android$/i.test(plat));
+
+    if (isIos) {
+      return { os: "ios", pcKind: null, label: "iPhone / iPad" };
+    }
+    if (isAndroid) {
+      return { os: "android", pcKind: null, label: "Android" };
+    }
+    var pcKind = /Mac/i.test(plat + " " + ua) ? "mac" : (/Win/i.test(plat + " " + ua) ? "windows" : "linux");
+    return { os: "pc", pcKind: pcKind, label: pcKind === "mac" ? "Mac" : (pcKind === "windows" ? "Windows" : "PC") };
+  }
+
+  function copyToClipboard(text) {
+    var value = String(text || "");
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(value).catch(function () {
+        return legacyCopyText(value);
+      });
+    }
+    return legacyCopyText(value);
+  }
+
+  function legacyCopyText(value) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = value;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-9999px";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, value.length);
+        var ok = document.execCommand("copy");
+        ta.remove();
+        if (ok) resolve();
+        else reject(new Error("copy_failed"));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
   return {
     normalizeDui: normalizeDui,
     formatDuiInput: formatDuiInput,
@@ -292,6 +347,8 @@ window.SistemaNI.utils = (function () {
     optimizeImage: optimizeImage,
     downloadIcs: downloadIcs,
     buildGoogleCalendarUrl: buildGoogleCalendarUrl,
-    buildNavigationUrls: buildNavigationUrls
+    buildNavigationUrls: buildNavigationUrls,
+    detectDevicePlatform: detectDevicePlatform,
+    copyToClipboard: copyToClipboard
   };
 })();
